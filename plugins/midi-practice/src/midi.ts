@@ -1,11 +1,12 @@
 /** Per-window Web MIDI hub: one MIDIAccess, the Settings-chosen input/output. */
 
 export interface PortChoice { id: string; name: string }
+export type MetronomeOutput = "audio" | "midi" | "both";
 export interface FrontendSettings {
   input: PortChoice | null;
   output: PortChoice | null;
   outputChannel: number;
-  metronome: { channel: number; accentNote: number; beatNote: number; accentVelocity: number; beatVelocity: number };
+  metronome: { output: MetronomeOutput; channel: number; accentNote: number; beatNote: number; accentVelocity: number; beatVelocity: number };
   version: 1;
 }
 

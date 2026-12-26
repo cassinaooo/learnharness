@@ -1,4 +1,5 @@
 import type { PluginFrontendContext } from "learnharness-plugin-api";
+import { clickAudio } from "./audio.ts";
 import { parseFingering, type Finger, type Hand } from "./fingering.ts";
 import type { LibLoader } from "./loader.ts";
 import { encodeMidi, Sequencer, type MidiEvent, type MidiHub, type OutEvent } from "./midi.ts";
@@ -122,34 +123,75 @@ export function createApi(options: ApiOptions) {
     };
   };
 
-  const metronome = (opts: { bpm: number; beatsPerBar?: number; startAt?: number; bars?: number }) => {
-    const m = hub.getSettings().metronome;
+  const metronome = (opts: { bpm: number; beatsPerBar?: number; startAt?: number; bars?: number; muted?: boolean }) => {
     const beat = beatMs(opts.bpm);
     const perBar = opts.beatsPerBar ?? 4;
     const startAt = opts.startAt ?? performance.now() + 150;
     const total = opts.bars === undefined ? Infinity : opts.bars * perBar;
-    const sequencer = new Sequencer();
-    const stopSeq = track(sequencer);
+    let sequencer = new Sequencer();
+    let stopSeq = track(sequencer);
+    const audioCancels = new Set<() => void>();
     let index = 0;
     let stopped = false;
-    // Refill a few beats ahead so an endless metronome never builds a large queue.
+    let muted = Boolean(opts.muted);
+    if (!muted) clickAudio.unlock();
+
+    const cancelPendingAudio = () => {
+      for (const cancel of audioCancels) cancel();
+      audioCancels.clear();
+    };
+
+    // Short lookahead so toggling Click On/Off mid-exercise feels instant while staying sample-accurate.
     const refill = () => {
       if (stopped) return;
-      const horizon = performance.now() + 1000;
+      const now = performance.now();
+      while (index < total && startAt + index * beat < now - 25) index++;
+      if (muted) return;
+      const m = hub.getSettings().metronome;
+      const out = m.output ?? "audio";
+      const wantAudio = out === "audio" || out === "both";
+      const wantMidi = out === "midi" || out === "both";
+      const horizon = now + 350;
       while (index < total && startAt + index * beat <= horizon) {
         const at = startAt + index * beat;
         const accent = index % perBar === 0;
-        const note = accent ? m.accentNote : m.beatNote;
-        scheduleWith(sequencer, at, [0x90 | (m.channel - 1), note, accent ? m.accentVelocity : m.beatVelocity]);
-        scheduleWith(sequencer, at + 50, [0x80 | (m.channel - 1), note, 0]);
+        if (wantAudio) {
+          const cancel = clickAudio.schedule(at, accent);
+          audioCancels.add(cancel);
+          const cleanupMs = Math.max(50, at - now + 120);
+          setTimeout(() => audioCancels.delete(cancel), cleanupMs);
+        }
+        if (wantMidi) {
+          const note = accent ? m.accentNote : m.beatNote;
+          scheduleWith(sequencer, at, [0x90 | (m.channel - 1), note, accent ? m.accentVelocity : m.beatVelocity]);
+          scheduleWith(sequencer, at + 50, [0x80 | (m.channel - 1), note, 0]);
+        }
         index++;
       }
     };
     refill();
-    const timer = setInterval(refill, 250);
-    const stop = () => { stopped = true; clearInterval(timer); stopSeq(); };
+    const timer = setInterval(refill, 90);
+    const setMuted = (nextMuted: boolean) => {
+      if (stopped || muted === nextMuted) return;
+      muted = nextMuted;
+      if (muted) {
+        cancelPendingAudio();
+        stopSeq();
+        sequencer = new Sequencer();
+        stopSeq = track(sequencer);
+      } else {
+        clickAudio.unlock();
+        refill();
+      }
+    };
+    const stop = () => {
+      stopped = true;
+      clearInterval(timer);
+      cancelPendingAudio();
+      stopSeq();
+    };
     signal.addEventListener("abort", stop, { once: true });
-    return { startAt, beatMs: beat, stop };
+    return { startAt, beatMs: beat, stop, setMuted, isMuted: () => muted };
   };
 
   const recorder = () => {

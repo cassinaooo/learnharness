@@ -2,6 +2,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 export interface PortChoice { id: string; name: string }
+export type MetronomeOutput = "audio" | "midi" | "both";
+const METRONOME_OUTPUTS: readonly MetronomeOutput[] = ["audio", "midi", "both"];
 
 export interface MidiPracticeSettings {
   version: 1;
@@ -10,7 +12,7 @@ export interface MidiPracticeSettings {
   output: PortChoice | null;
   /** 1–16, default channel for agent output. */
   outputChannel: number;
-  metronome: { channel: number; accentNote: number; beatNote: number; accentVelocity: number; beatVelocity: number };
+  metronome: { output: MetronomeOutput; channel: number; accentNote: number; beatNote: number; accentVelocity: number; beatVelocity: number };
 }
 
 export const DEFAULT_SETTINGS: MidiPracticeSettings = {
@@ -18,7 +20,7 @@ export const DEFAULT_SETTINGS: MidiPracticeSettings = {
   input: null,
   output: null,
   outputChannel: 1,
-  metronome: { channel: 10, accentNote: 37, beatNote: 42, accentVelocity: 100, beatVelocity: 80 },
+  metronome: { output: "audio", channel: 10, accentNote: 37, beatNote: 42, accentVelocity: 100, beatVelocity: 80 },
 };
 
 const int = (value: unknown, min: number, max: number, name: string): number => {
@@ -33,6 +35,14 @@ function port(value: unknown, name: string): PortChoice | null {
   return { id: v.id, name: v.name };
 }
 
+function metronomeOutput(value: unknown): MetronomeOutput {
+  if (value === undefined) return "audio";
+  if (typeof value !== "string" || !METRONOME_OUTPUTS.includes(value as MetronomeOutput)) {
+    throw new Error(`metronome.output must be one of ${METRONOME_OUTPUTS.join(", ")}`);
+  }
+  return value as MetronomeOutput;
+}
+
 export function validateSettings(value: unknown): MidiPracticeSettings {
   const v = value as Record<string, unknown> | null;
   if (!v || typeof v !== "object") throw new Error("settings must be an object");
@@ -45,6 +55,7 @@ export function validateSettings(value: unknown): MidiPracticeSettings {
     output: port(v.output, "output"),
     outputChannel: int(v.outputChannel, 1, 16, "outputChannel"),
     metronome: {
+      output: metronomeOutput(m.output),
       channel: int(m.channel, 1, 16, "metronome.channel"),
       accentNote: int(m.accentNote, 0, 127, "metronome.accentNote"),
       beatNote: int(m.beatNote, 0, 127, "metronome.beatNote"),

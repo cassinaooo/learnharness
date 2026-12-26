@@ -96,16 +96,19 @@ export function mount(el, api, args = {}) {
   status.className = "mp-note";
   el.append(deckBox, controls, status);
 
+  let playing = null;
+  let metro = null;
+
   const deck = api.ui.dualDeck(deckBox, {
     ...rangeFor(events, args),
     events,
     bpm,
     beatsPerBar: perBar,
     showTrack: args.showTrack !== false,
+    ...(args.metronome !== undefined ? { clickTrack: Boolean(args.metronome) } : {}),
+    onClickTrackChange: (enabled) => { metro?.setMuted(!enabled); },
   });
 
-  let playing = null;
-  let metro = null;
   const stop = () => {
     playing?.stop(); playing = null;
     metro?.stop(); metro = null;
@@ -119,14 +122,18 @@ export function mount(el, api, args = {}) {
     const countIn = args.metronome ? (args.countInBars ?? 1) * perBar : 0;
     const begin = startAt + countIn * beatMs;
     const lastBeat = Math.max(...events.map((e) => e.beat + e.duration));
-    if (args.metronome) {
-      metro = api.metronome({ bpm, beatsPerBar: perBar, startAt, bars: Math.ceil((countIn + lastBeat) / perBar) });
-    }
+    metro = api.metronome({
+      bpm,
+      beatsPerBar: perBar,
+      startAt,
+      bars: Math.ceil((countIn + lastBeat) / perBar),
+      muted: !deck.isClickEnabled(),
+    });
     try { playing = api.schedule(events, { bpm, startAt: begin }); }
-    catch (error) { status.textContent = String(error.message ?? error); return; }
+    catch (error) { metro.stop(); metro = null; status.textContent = String(error.message ?? error); return; }
     deck.startPlay({ zeroAtMs: begin, mode: "demo", endBeat: lastBeat + 0.5 });
     status.textContent = `Playing at ${bpm} BPM…`;
-    playing.done.then(() => { if (playing) { status.textContent = ""; playing = null; } });
+    playing.done.then(() => { if (playing) { metro?.stop(); metro = null; status.textContent = ""; playing = null; } });
   };
   api.ui.button(controls, { label: "Play", onClick: play });
   api.ui.button(controls, { label: "Stop", onClick: stop, variant: "outline" });

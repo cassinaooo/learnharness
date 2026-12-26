@@ -11,7 +11,7 @@ const LIVE_SHOW_MS = 60_000;
 
 const DEFAULT_SETTINGS: FrontendSettings = {
   version: 1, input: null, output: null, outputChannel: 1,
-  metronome: { channel: 10, accentNote: 37, beatNote: 42, accentVelocity: 100, beatVelocity: 80 },
+  metronome: { output: "audio", channel: 10, accentNote: 37, beatNote: 42, accentVelocity: 100, beatVelocity: 80 },
 };
 
 interface StageRequest { key: string; kind: "show" | "exercise"; module: string; args: unknown; taskId?: string; at: string }
@@ -359,7 +359,20 @@ export function activate(ctx: PluginFrontendContext) {
         { key: "input", label: "Input port", type: "dropdown" as const, description: "Where your played MIDI notes come from (e.g., your USB MIDI keyboard or interface).", value: settings.input?.id ?? "", options: portOptions(s.inputs, settings.input), onChange: (id: string) => save({ ...settings, input: portFrom(s.inputs, id, settings.input) }) },
         { key: "output", label: "Output port", type: "dropdown" as const, description: "Where demos, metronome, and accompaniment are sent.", value: settings.output?.id ?? "", options: portOptions(s.outputs, settings.output), onChange: (id: string) => save({ ...settings, output: portFrom(s.outputs, id, settings.output) }) },
         intRow("outputChannel", "Default output channel", settings.outputChannel, 1, 16, (v) => ({ ...settings, outputChannel: v })),
-        intRow("metroChannel", "Metronome: channel", m.channel, 1, 16, (v) => metro({ channel: v })),
+        {
+          key: "metroOutput",
+          label: "Metronome: click output",
+          type: "dropdown" as const,
+          description: "Where metronome clicks play. You can also toggle clicks on/off directly on each exercise card.",
+          value: m.output ?? "audio",
+          options: [
+            { value: "audio", label: "Computer audio" },
+            { value: "midi", label: "MIDI output" },
+            { value: "both", label: "Computer audio + MIDI" },
+          ],
+          onChange: (value: string) => save(metro({ output: (value === "midi" || value === "both" ? value : "audio") })),
+        },
+        intRow("metroChannel", "Metronome: MIDI channel", m.channel, 1, 16, (v) => metro({ channel: v })),
         intRow("metroAccent", "Metronome: beat 1 note", m.accentNote, 0, 127, (v) => metro({ accentNote: v })),
         intRow("metroBeat", "Metronome: other beats note", m.beatNote, 0, 127, (v) => metro({ beatNote: v })),
         intRow("metroAccentVel", "Metronome: beat 1 velocity", m.accentVelocity, 1, 127, (v) => metro({ accentVelocity: v })),
@@ -370,7 +383,7 @@ export function activate(ctx: PluginFrontendContext) {
 
     const metroBox = el("div", "mp-model");
     root.append(metroBox);
-    metroBox.append(el("div", "mp-model-label", "Test metronome"), el("div", "mp-model-help", "Plays the metronome on the output port using the channel, notes, and velocities above. Test BPM is not saved."));
+    metroBox.append(el("div", "mp-model-label", "Test metronome"), el("div", "mp-model-help", "Plays the metronome click using the output, channel, notes, and velocities above. Test BPM is not saved."));
     const metroRowsSlot = el("div");
     const metroButtonSlot = el("span");
     metroBox.append(metroRowsSlot, metroButtonSlot);

@@ -65,6 +65,7 @@
 .mp-beat-dot.mp-beat-now { background: #38bdf8; transform: scale(1.25); box-shadow: 0 0 8px rgba(56, 189, 248, 0.7); }
 .mp-beat-dot.mp-beat-accent.mp-beat-now { background: #34d399; box-shadow: 0 0 10px rgba(52, 211, 153, 0.8); }
 
+.mp-deck-toggles { display: inline-flex; align-items: center; gap: 6px; }
 .mp-track-toggle { border: 1px solid var(--border); background: transparent; color: var(--muted-foreground, currentColor); border-radius: 0; padding: 2px 8px; font-size: 11px; cursor: pointer; transition: color 120ms, border-color 120ms, background-color 120ms; }
 .mp-track-toggle:hover { color: var(--foreground); background: color-mix(in oklab, var(--foreground) 6%, transparent); }
 .mp-track-toggle[aria-pressed="true"] { color: var(--foreground); border-color: color-mix(in oklab, var(--foreground) 30%, transparent); }

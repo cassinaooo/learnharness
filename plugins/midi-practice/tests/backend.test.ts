@@ -134,12 +134,16 @@ describe("settings and reports", () => {
     const saved = await store.set({
       ...DEFAULT_SETTINGS,
       input: { id: "i1", name: "USB MIDI Controller 1" },
+      metronome: { ...DEFAULT_SETTINGS.metronome, output: "both" },
     });
     assert.equal(saved.input?.name, "USB MIDI Controller 1");
+    assert.equal(saved.metronome.output, "both");
     assert.deepEqual(await new SettingsStore(dir).get(), saved);
-    // Legacy settings files that still contain workerModel load cleanly without error.
-    fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ ...saved, workerModel: { provider: "antigravity", id: "gemini-helium" } }));
-    assert.deepEqual(await new SettingsStore(dir).get(), saved);
+    await assert.rejects(store.set({ ...DEFAULT_SETTINGS, metronome: { ...DEFAULT_SETTINGS.metronome, output: "speaker" } }), /metronome\.output/);
+    // Legacy settings files without metronome.output or with workerModel load cleanly defaulting output to "audio".
+    const { output: _omit, ...legacyMetro } = saved.metronome;
+    fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ ...saved, metronome: legacyMetro, workerModel: { provider: "antigravity", id: "gemini-helium" } }));
+    assert.equal((await new SettingsStore(dir).get()).metronome.output, "audio");
     fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify({ version: 2 }));
     await assert.rejects(new SettingsStore(dir).get(), /newer/);
   });

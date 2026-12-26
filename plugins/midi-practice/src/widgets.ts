@@ -1,3 +1,4 @@
+import { clickAudio } from "./audio.ts";
 import { formatFingering, type Finger, type Fingering, type Hand } from "./fingering.ts";
 import { noteName, type MidiEvent, type MidiHub } from "./midi.ts";
 
@@ -302,6 +303,10 @@ export interface DualDeckOptions {
   lookaheadBeats?: number;
   /** Default true: shows falling-notes highways above both Example and You keybeds. */
   showTrack?: boolean;
+  /** Optional initial click-track state (defaults to saved preference or true). */
+  clickTrack?: boolean;
+  /** Called whenever the user toggles Click: On / Off in the toolbar. */
+  onClickTrackChange?: (enabled: boolean) => void;
   /** Timing tolerance in beats for live hit grading on the You deck (default 0.5). */
   toleranceBeats?: number;
   ignoreOctave?: boolean;
@@ -327,6 +332,8 @@ export interface DualDeckHandle {
   /** Clear ghost markers, sparks, ripples, and flow aura. */
   reset(): void;
   setShowTrack(show: boolean): void;
+  isClickEnabled(): boolean;
+  setClickEnabled(enabled: boolean): void;
   updateEvents(events: TrackEvent[], bpm?: number): void;
   dispose(): void;
 }
@@ -438,6 +445,14 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
   const toleranceBeats = initial.toleranceBeats ?? 0.5;
   const ignoreOctave = initial.ignoreOctave ?? false;
   let showTrack = initial.showTrack !== false;
+  const CLICK_STORAGE_KEY = "mp:click-track";
+  const readStoredClick = (): boolean | null => {
+    try {
+      const v = window.localStorage.getItem(CLICK_STORAGE_KEY);
+      return v === "on" ? true : v === "off" ? false : null;
+    } catch { return null; }
+  };
+  let clickEnabled = initial.clickTrack !== undefined ? initial.clickTrack : (readStoredClick() ?? true);
   const reducedMotion = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 
   const layout = computeKeyboardLayout(initial.from ?? 48, initial.to ?? 72);
@@ -472,6 +487,16 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
     beatDots.push(dot);
   }
 
+  const toggles = document.createElement("div");
+  toggles.className = "mp-deck-toggles";
+  const clickToggle = document.createElement("button");
+  clickToggle.type = "button";
+  clickToggle.className = "mp-track-toggle";
+  const syncClickLabel = () => {
+    clickToggle.textContent = clickEnabled ? "Click: On" : "Click: Off";
+    clickToggle.setAttribute("aria-pressed", String(clickEnabled));
+  };
+
   const trackToggle = document.createElement("button");
   trackToggle.type = "button";
   trackToggle.className = "mp-track-toggle";
@@ -479,7 +504,8 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
     trackToggle.textContent = showTrack ? "Notes track: On" : "Notes track: Off";
     trackToggle.setAttribute("aria-pressed", String(showTrack));
   };
-  bar.append(legend, beatStrip, trackToggle);
+  toggles.append(clickToggle, trackToggle);
+  bar.append(legend, beatStrip, toggles);
 
   const canvasWrap = document.createElement("div");
   canvasWrap.className = "mp-deck-canvas-wrap";
@@ -716,6 +742,17 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
     wake();
   });
   window.addEventListener("pointerup", releaseScreenNote);
+
+  const applyClickEnabled = (next: boolean, notify: boolean) => {
+    clickEnabled = next;
+    syncClickLabel();
+    try { window.localStorage.setItem(CLICK_STORAGE_KEY, clickEnabled ? "on" : "off"); } catch { /* ignore */ }
+    if (clickEnabled) clickAudio.unlock();
+    if (notify) initial.onClickTrackChange?.(clickEnabled);
+  };
+  clickToggle.addEventListener("click", () => {
+    applyClickEnabled(!clickEnabled, true);
+  });
 
   trackToggle.addEventListener("click", () => {
     showTrack = !showTrack;
@@ -1237,6 +1274,7 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
     drawFrame(performance.now(), 0);
   };
 
+  syncClickLabel();
   syncToggleLabel();
   drawFrame(performance.now(), 0);
 
@@ -1280,6 +1318,12 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
       showTrack = show;
       syncToggleLabel();
       drawFrame(performance.now(), 0);
+    },
+    isClickEnabled() {
+      return clickEnabled;
+    },
+    setClickEnabled(enabled) {
+      applyClickEnabled(enabled, true);
     },
     updateEvents(next, nextBpm) {
       events = next.slice();

@@ -33,18 +33,21 @@ export function mount(el, api, args = {}) {
   const resultBox = document.createElement("div");
   el.append(deckBox, status, controls, resultBox);
 
+  let running = null;
+
   const deck = api.ui.dualDeck(deckBox, {
     ...rangeFor(target, args),
     events: target,
     bpm,
     beatsPerBar: perBar,
     showTrack: args.showTrack !== false,
+    ...(args.metronome === false ? { clickTrack: false } : {}),
+    onClickTrackChange: (enabled) => { running?.metro?.setMuted(!enabled); },
     toleranceBeats: args.toleranceBeats ?? 0.5,
     ignoreOctave: args.ignoreOctave ?? false,
   });
 
   const attempts = [];
-  let running = null;
 
   const stopRun = () => {
     if (!running) return;
@@ -59,10 +62,17 @@ export function mount(el, api, args = {}) {
     stopRun();
     const startAt = api.midi.now() + 200;
     const demo = api.schedule(target, { bpm, startAt });
+    const metro = api.metronome({
+      bpm,
+      beatsPerBar: perBar,
+      startAt,
+      bars: Math.ceil((lastBeat + 0.5) / perBar),
+      muted: !deck.isClickEnabled(),
+    });
     deck.startPlay({ zeroAtMs: startAt, mode: "demo", endBeat: lastBeat + 0.5 });
-    running = { demo, timers: [] };
+    running = { demo, metro, timers: [] };
     status.textContent = "Listening to model…";
-    demo.done.then(() => { if (running?.demo === demo) { running = null; status.textContent = ""; } });
+    demo.done.then(() => { if (running?.demo === demo) { metro.stop(); running = null; status.textContent = ""; } });
   };
 
   const start = () => {
@@ -73,8 +83,13 @@ export function mount(el, api, args = {}) {
     const zero = startAt + countInBeats * beatMs; // beat 0 of the exercise
     const recorder = api.recorder();
     recorder.start(zero);
-    const metro = args.metronome === false ? null
-      : api.metronome({ bpm, beatsPerBar: perBar, startAt, bars: Math.ceil((countInBeats + lastBeat + 1) / perBar) });
+    const metro = api.metronome({
+      bpm,
+      beatsPerBar: perBar,
+      startAt,
+      bars: Math.ceil((countInBeats + lastBeat + 1) / perBar),
+      muted: !deck.isClickEnabled(),
+    });
     deck.startPlay({ zeroAtMs: zero, mode: "exercise", endBeat: lastBeat + 1 });
     const timers = [];
     running = { metro, timers, recorder };
