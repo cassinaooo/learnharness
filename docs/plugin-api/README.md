@@ -80,6 +80,7 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginBackgroundMeta](plugin-workers.md#pluginbackgroundmeta) | `plugin-workers` |
 | [PluginBackgroundPresentation](plugin-workers.md#pluginbackgroundpresentation) | `plugin-workers` |
 | [PluginBackgroundResult](plugin-workers.md#pluginbackgroundresult) | `plugin-workers` |
+| [PluginBackgroundTaskContext](plugin-workers.md#pluginbackgroundtaskcontext) | `plugin-workers` |
 | [PluginBackgroundTool](plugin-workers.md#pluginbackgroundtool) | `plugin-workers` |
 | [PluginBadgeProps](plugin-ui.md#pluginbadgeprops) | `plugin-ui` |
 | [PluginBuiltinSubmissionAnswer](plugin-submissions.md#pluginbuiltinsubmissionanswer) | `plugin-submissions` |
@@ -126,6 +127,7 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginKindSummary](plugins.md#pluginkindsummary) | `plugins` |
 | [PluginKnowledgePickerProps](plugin-ui.md#pluginknowledgepickerprops) | `plugin-ui` |
 | [PluginLearningData](plugins.md#pluginlearningdata) | `plugins` |
+| [PluginLocalBackgroundTool](plugin-workers.md#pluginlocalbackgroundtool) | `plugin-workers` |
 | [PluginManifest](plugins.md#pluginmanifest) | `plugins` |
 | [PluginMarkdownProps](plugin-ui.md#pluginmarkdownprops) | `plugin-ui` |
 | [PluginMenuItem](plugin-ui.md#pluginmenuitem) | `plugin-ui` |
@@ -270,6 +272,7 @@ The SDK is **type-only**. Call the contexts supplied by LearnHarness, not runtim
 | [PluginView](plugins.md#pluginview) | `plugins` |
 | [PluginWidgetHandle](plugin-ui.md#pluginwidgethandle) | `plugin-ui` |
 | [PluginWidgetOptions](plugin-ui.md#pluginwidgetoptions) | `plugin-ui` |
+| [PluginWorkerBackgroundTool](plugin-workers.md#pluginworkerbackgroundtool) | `plugin-workers` |
 | [PluginWorkerContext](plugin-workers.md#pluginworkercontext) | `plugin-workers` |
 | [PluginWorkerDefinition](plugin-workers.md#pluginworkerdefinition) | `plugin-workers` |
 | [PluginWorkerResultProps](plugin-ui.md#pluginworkerresultprops) | `plugin-ui` |
@@ -356,4 +359,4 @@ These are reachable through public data, event, inheritance or helper-type relat
 
 Standard JavaScript/DOM types (`Promise`, `AbortSignal`, `File`, `HTMLElement`, and utility types) use their standard contracts. Pi model/messages/tools and TypeBox schemas use the exact peer versions declared by the bundled SDK's `package.json`. Supply those peers when typechecking; they are development types, not permission to import private LearnHarness runtime modules.
 
-Coverage: **228 public types**, **68 supporting declarations**, **1299 declared member signatures/variants**. Generation contains no build timestamps or absolute source paths.
+Coverage: **231 public types**, **68 supporting declarations**, **1306 declared member signatures/variants**. Generation contains no build timestamps or absolute source paths.

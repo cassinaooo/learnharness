@@ -1,0 +1,100 @@
+/* MIDI Practice — everything scoped under .mp-* and host theme variables. Sharp geometry, solid colors. */
+.mp-card { border: 1px solid var(--border); border-radius: 0; padding: 12px; margin: 4px 0; background: var(--background); color: var(--foreground); display: flex; flex-direction: column; gap: 10px; }
+.mp-card-header { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.mp-card-title { font-weight: 600; font-family: ui-monospace, monospace; font-size: 0.9em; }
+.mp-card-meta { color: var(--muted-foreground, currentColor); opacity: 0.8; font-size: 0.85em; }
+.mp-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.mp-button { display: inline-flex; }
+.mp-note { color: var(--muted-foreground, currentColor); font-size: 0.85em; }
+.mp-error { color: var(--destructive, #c0392b); font-size: 0.9em; white-space: pre-wrap; }
+.mp-module { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.mp-json summary { cursor: pointer; font-size: 0.85em; }
+.mp-json pre { max-height: 320px; overflow: auto; font-size: 0.8em; background: color-mix(in oklab, var(--foreground) 6%, transparent); padding: 8px; border-radius: 0; }
+
+/* ── Standalone SVG Keyboard & Matched Finger Badges ────────────────────── */
+.mp-keyboard { width: 100%; overflow-x: auto; display: flex; justify-content: center; }
+.mp-keyboard svg { display: block; width: 100%; height: auto; user-select: none; touch-action: none; }
+.mp-key { stroke: color-mix(in oklab, var(--foreground) 38%, transparent); stroke-width: 1; cursor: pointer; transition: fill 70ms ease-out, filter 80ms ease-out; }
+.mp-key-white { fill: #f8fafc; }
+.mp-key-black { fill: #18181b; }
+
+/* Target highlight (solid hand tints) */
+.mp-key.mp-target { fill: #fde68a; }
+.mp-key-black.mp-target { fill: #ca8a04; }
+.mp-key.mp-target.mp-hand-r { fill: #d8f1fe; }
+.mp-key-black.mp-target.mp-hand-r { fill: #134e6f; }
+.mp-key.mp-target.mp-hand-l { fill: #ebe4ff; }
+.mp-key-black.mp-target.mp-hand-l { fill: #432874; }
+
+/* Held / pressed keys */
+.mp-key.mp-held { fill: #38bdf8; }
+.mp-key.mp-held.mp-hand-r { fill: #38bdf8; }
+.mp-key.mp-held.mp-hand-l { fill: #a78bfa; }
+.mp-key.mp-held.mp-target { fill: #22c55e; }
+
+/* Timing-graded hit intensity */
+.mp-key.mp-hit-perfect { fill: #34d399 !important; filter: drop-shadow(0 0 calc(7px + var(--mp-vel, 0.8) * 9px) rgba(52, 211, 153, 0.92)) !important; }
+.mp-key.mp-hit-good { fill: #fbbf24 !important; filter: drop-shadow(0 0 calc(4px + var(--mp-vel, 0.7) * 6px) rgba(251, 191, 36, 0.72)) !important; }
+.mp-key.mp-hit-wrong { fill: #f87171 !important; filter: drop-shadow(0 0 6px rgba(248, 113, 113, 0.75)) !important; }
+
+.mp-key-label { font-size: 8.5px; fill: #64748b; text-anchor: middle; pointer-events: none; font-weight: 500; }
+
+/* Matched to note track: solid hand color circle + dark ink digit */
+.mp-finger-badge { pointer-events: none; }
+.mp-finger-badge circle { fill: #94a3b8; stroke: #090d16; stroke-width: 0.8; }
+.mp-finger-badge.mp-hand-r circle { fill: #38bdf8; }
+.mp-finger-badge.mp-hand-l circle { fill: #a78bfa; }
+.mp-finger-badge.mp-badge-active circle { stroke-width: 1.3; }
+.mp-finger-digit { font-size: 9px; font-weight: 700; fill: #090d16; text-anchor: middle; dominant-baseline: central; }
+
+/* ── Unified Canvas 2D Dual-Deck (sharp frame, centered isotropic canvas) ─ */
+.mp-deck { display: flex; flex-direction: column; gap: 8px; }
+.mp-deck-canvas-wrap { width: 100%; border: 1px solid var(--border); border-radius: 0; overflow: hidden; background: #0d1117; display: flex; justify-content: center; }
+.mp-deck-canvas { display: block; user-select: none; touch-action: none; cursor: pointer; }
+.mp-deck-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 0.78em; color: var(--muted-foreground, currentColor); }
+
+.mp-hand-legend { display: inline-flex; align-items: center; gap: 10px; }
+.mp-legend-item { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; }
+.mp-legend-dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; }
+.mp-legend-item.mp-hand-r .mp-legend-dot { background: #38bdf8; }
+.mp-legend-item.mp-hand-l .mp-legend-dot { background: #a78bfa; }
+
+.mp-beat-strip { display: inline-flex; align-items: center; gap: 6px; }
+.mp-beat-dot { width: 6px; height: 6px; border-radius: 999px; background: color-mix(in oklab, var(--foreground) 18%, transparent); transition: transform 90ms ease-out, background-color 90ms ease-out, box-shadow 90ms ease-out; }
+.mp-beat-dot.mp-beat-accent { width: 8px; height: 8px; }
+.mp-beat-dot.mp-beat-now { background: #38bdf8; transform: scale(1.25); box-shadow: 0 0 8px rgba(56, 189, 248, 0.7); }
+.mp-beat-dot.mp-beat-accent.mp-beat-now { background: #34d399; box-shadow: 0 0 10px rgba(52, 211, 153, 0.8); }
+
+.mp-track-toggle { border: 1px solid var(--border); background: transparent; color: var(--muted-foreground, currentColor); border-radius: 0; padding: 2px 8px; font-size: 11px; cursor: pointer; transition: color 120ms, border-color 120ms, background-color 120ms; }
+.mp-track-toggle:hover { color: var(--foreground); background: color-mix(in oklab, var(--foreground) 6%, transparent); }
+.mp-track-toggle[aria-pressed="true"] { color: var(--foreground); border-color: color-mix(in oklab, var(--foreground) 30%, transparent); }
+
+/* ── Visual End-of-Take Summary Bar ─────────────────────────────────────── */
+.mp-attempt-summary { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 0; border: 1px solid var(--border); background: color-mix(in oklab, var(--foreground) 3%, transparent); }
+.mp-summary-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.mp-summary-score { font-weight: 700; font-size: 0.9em; }
+.mp-summary-meta { font-size: 0.8em; color: var(--muted-foreground, currentColor); }
+.mp-score-bar { width: 100%; height: 5px; border-radius: 0; background: color-mix(in oklab, var(--foreground) 10%, transparent); overflow: hidden; }
+.mp-score-fill { height: 100%; border-radius: 0; transition: width 260ms ease-out; }
+.mp-score-high { background: #34d399; }
+.mp-score-mid { background: #fbbf24; }
+.mp-score-low { background: #f87171; }
+.mp-note-strip { display: flex; flex-wrap: wrap; gap: 3px; padding-top: 2px; }
+.mp-pip { width: 10px; height: 6px; border-radius: 0; display: inline-block; }
+.mp-pip-perfect { background: #34d399; }
+.mp-pip-good { background: #fbbf24; }
+.mp-pip-wrong { background: #f87171; }
+.mp-pip-missed { background: color-mix(in oklab, var(--foreground) 18%, transparent); }
+
+/* ── Monitor View & Settings ────────────────────────────────────────────── */
+.mp-live { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 4px 16px; font-size: 0.85em; }
+
+.mp-view { display: flex; flex-direction: column; gap: 16px; padding: 16px; max-width: 1200px; margin: 0 auto; width: 100%; box-sizing: border-box; }
+.mp-monitor { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--border); border-radius: 0; padding: 12px; }
+.mp-stage { display: flex; flex-direction: column; gap: 10px; }
+.mp-port-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.85em; }
+
+.mp-settings { display: flex; flex-direction: column; gap: 16px; }
+.mp-model { display: flex; flex-direction: column; gap: 6px; }
+.mp-model-label { font-weight: 600; font-size: 0.9em; }
+.mp-model-help { font-size: 0.85em; opacity: 0.8; }

@@ -1,0 +1,11 @@
+{
+  "apiVersion": 1,
+  "id": "midi-practice",
+  "name": "MIDI Practice",
+  "version": "0.1.0",
+  "minAppVersion": "0.7.0",
+  "description": "Music exercises over Web MIDI: agent-written lib/ modules, inline cards, a live monitor view, and project file/shell tools.",
+  "main": "main.js",
+  "backend": "backend.cjs",
+  "styles": "styles.css"
+}

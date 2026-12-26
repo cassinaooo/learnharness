@@ -1,5 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
+import { configuredTailnetHost } from "../store/tailnet.ts";
+import { addressedRequestOrigin } from "./request-origin.ts";
 
 /** Browser-only mode: `next dev` / `next start` without the desktop shell's
  * per-launch secret. */
@@ -28,18 +30,13 @@ export function desktopAPIAuthorized(
  * retains the existing shared-server/API-key trust model. Never trust forwarded
  * origins or add CORS grants here. A public deployment needs its own access gate. */
 export function subscriptionRequestOrigin(request: Request): string | undefined {
-	try {
-		const url = new URL(request.url);
-		const host = request.headers.get("host") ?? url.host;
-		const addressed = new URL(`${url.protocol}//${host}`);
-		if (!["http:", "https:"].includes(addressed.protocol) || addressed.username || addressed.password || addressed.pathname !== "/" || addressed.search || addressed.hash) return;
-		return addressed.origin;
-	} catch { return; }
+	return addressedRequestOrigin(request);
 }
 
 /** DNS rebinding needs an attacker-owned DNS name, so localhost names and IP
  * literals are always safe. Any other name must be listed in LH_ALLOWED_HOSTS
- * (comma-separated, case-insensitive, port ignored). */
+ * (comma-separated, case-insensitive, port ignored), or be the tailnet host
+ * our launcher published (LH_TAILNET_HOST — server config, not request data). */
 export function browserHostAllowed(host: string | null, env: Record<string, string | undefined> = process.env): boolean {
 	if (!host) return false;
 	let hostname: string;
@@ -50,6 +47,7 @@ export function browserHostAllowed(host: string | null, env: Record<string, stri
 	}
 	if (hostname === "localhost" || hostname.endsWith(".localhost")) return true;
 	if (isIP(hostname.replace(/^\[|\]$/g, "")) !== 0) return true;
+	if (hostname === configuredTailnetHost(env)) return true;
 	const allowed = (env.LH_ALLOWED_HOSTS ?? "").split(",").map((name) => name.trim().toLowerCase()).filter(Boolean);
 	return allowed.includes(hostname);
 }

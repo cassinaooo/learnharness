@@ -60,6 +60,15 @@ import { CLAUDE_CODE_PROVIDER } from "../agent/claude-code/constants.ts";
 import { antigravityAvailable } from "./antigravity-config.ts";
 import { ANTIGRAVITY_PROVIDER } from "../agent/antigravity/constants.ts";
 import { CUSTOM_AUTH_BINDING } from "../core/custom-provider-auth.ts";
+import { getEnvApiKey } from "@earendil-works/pi-ai/compat";
+
+/** Vertex AI authenticates with Application Default Credentials, not a plain
+ * key: ready when pi-ai's own check sees ADC + GOOGLE_CLOUD_PROJECT +
+ * GOOGLE_CLOUD_LOCATION (e.g. from .env.local). */
+export const VERTEX_PROVIDER = "google-vertex";
+export function vertexAdcReady(): boolean {
+	return getEnvApiKey(VERTEX_PROVIDER) !== undefined;
+}
 
 // Shared HMR-stable provenance lets external CLIs exclude file-only injections
 // without importing this store-backed module into the agent layer.
@@ -206,6 +215,7 @@ export function providerKeyPresent(provider: string): boolean {
 	if (provider === CLAUDE_CODE_PROVIDER) return claudeCodeAvailable();
 	if (provider === ANTIGRAVITY_PROVIDER) return antigravityAvailable();
 	if (isSubscriptionProvider(provider)) return subscriptionConnected(provider);
+	if (provider === VERTEX_PROVIDER) return vertexAdcReady();
 	const info = AUTH_PROVIDER_KEYS.find((p) => p.id === provider);
 	return !info || keyValue(info.envVar) !== undefined || (info.legacyEnvVar !== undefined && keyValue(info.legacyEnvVar) !== undefined);
 }

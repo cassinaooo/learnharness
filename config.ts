@@ -115,7 +115,9 @@ export const GRAPH_FORMAT_FILE = path.join(/* turbopackIgnore: true */ PATHS.gra
  * with per-session models, owner 2026-09-28 — sessions own their model
  * from birth, stamped from the strong slot.)
  */
-export const SETTINGS_FILE = path.join(/* turbopackIgnore: true */ DATA_ROOT, "settings.json");
+export const SETTINGS_FILE = process.env.LH_SETTINGS_FILE
+	? path.resolve(/* turbopackIgnore: true */ process.env.LH_SETTINGS_FILE)
+	: path.join(/* turbopackIgnore: true */ DATA_ROOT, "settings.json");
 
 /**
  * User prompt-override files (settings-storage wave, 2026-09-19): the
@@ -130,7 +132,11 @@ export const SETTINGS_FILE = path.join(/* turbopackIgnore: true */ DATA_ROOT, "s
  * remove, or reorder fragments adapt automatically; an override keyed to
  * a vanished segment stops composing but stays on disk.
  */
-export const PROMPTS_OVERRIDE_DIR = path.join(/* turbopackIgnore: true */ DATA_ROOT, "prompts");
+/** `learn` projects share one settings record, so they must share the
+ * override files its prompt switches point at (LH_PROMPTS_DIR). */
+export const PROMPTS_OVERRIDE_DIR = process.env.LH_PROMPTS_DIR
+	? path.resolve(/* turbopackIgnore: true */ process.env.LH_PROMPTS_DIR)
+	: path.join(/* turbopackIgnore: true */ DATA_ROOT, "prompts");
 
 /**
  * Imported custom themes (theme wave, 2026-11-04): one `<id>.json` per

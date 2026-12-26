@@ -7,6 +7,10 @@ const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), 
 const nextConfig: NextConfig = {
 	// Public build metadata only; no new runtime Electron version API.
 	env: { LH_VERSION: pkg.version, LH_HOMEPAGE: pkg.homepage },
+	// Tailnet exposure (scripts/dev.mjs, src/store/tailnet.ts): the dev
+	// server is reached through `tailscale serve` under this machine's
+	// MagicDNS name, which dev assets/HMR must allow. Unset → loopback only.
+	...(process.env.LH_TAILNET_HOST ? { allowedDevOrigins: [process.env.LH_TAILNET_HOST] } : {}),
 	// Leave multipart headroom above the 25 MiB file allowance. This is a
 	// proxy buffer, not a rejection gate: the import route also bounds reads,
 	// validates actual file bytes and handles incomplete multipart bodies.

@@ -78,3 +78,5 @@ export { antigravityInstallationResponse } from "./antigravity.ts";
 // No import side effects; the boot sync lives in stores.ts.
 export * from "./custom-provider.ts";
 export { customProviderGet, customProviderMutation } from "./custom-provider-http.ts";
+// `learn` projects: list + stop (app/api/projects).
+export { projectList, stopProject, projectsRequestAllowed } from "./projects.ts";

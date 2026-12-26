@@ -10,7 +10,8 @@ import { isPluginSessionKindId } from "@/src/core";
 import { matchesSessionFilter, recordOfKind, sessionFilters, sessionKindOf, type CatalogSessionKind, type SessionFilter } from "@/components/session-kind-catalog";
 import { clearOpeningPrompt } from "@/components/opening-prompt";
 import type { ChatDeleteMode, ThemeMode } from "@/src/core";
-import { DumbbellIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { DumbbellIcon, FolderIcon, FolderPlusIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PlusIcon, SearchIcon, SettingsIcon } from "lucide-react";
+import { ProjectsDialog } from "@/components/projects-dialog";
 import { ActivitySection } from "@/components/activity-dock";
 import { CoverageMenuBlock } from "@/components/extraction-coverage";
 import { LhMark } from "@/components/lh-mark";
@@ -474,6 +475,8 @@ function SessionsSidebar() {
 	const pathname = usePathname();
 	const router = useRouter();
 	const { open: openSettings } = useSettingsDialog();
+	const [projectsOpen, setProjectsOpen] = useState(false);
+	const closeProjects = useCallback(() => setProjectsOpen(false), []);
 
 	/* New session (owner, 2026-09-13): NO POST — the button opens the
 	   sessionless draft view; the session is created only when the first
@@ -1106,7 +1109,16 @@ function SessionsSidebar() {
 					{/* Settings entry (settings-app wave): same row language as
 					    New session — quiet, bottom-pinned, opens the centered
 					    dialog (also mod+, in the keyboard registry). */}
-					<div className="px-3 pb-3 pt-1">
+					<div className="flex flex-col gap-0.5 px-3 pb-3 pt-1">
+						<button
+							type="button"
+							onClick={() => setProjectsOpen(true)}
+							data-testid="projects-entry"
+							className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+						>
+							<FolderIcon className="size-3" />
+							Projects
+						</button>
 						<Hint label="Settings" action="open-settings" side="right">
 							<button
 								type="button"
@@ -1252,6 +1264,7 @@ function SessionsSidebar() {
 					}}
 					onDeleted={onFolderDeleted}
 				/>
+				{projectsOpen && <ProjectsDialog onClose={closeProjects} />}
 			</aside>
 	);
 }

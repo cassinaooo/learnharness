@@ -7,12 +7,15 @@
 - [PluginBackgroundMeta](#pluginbackgroundmeta)
 - [PluginBackgroundPresentation](#pluginbackgroundpresentation)
 - [PluginBackgroundResult](#pluginbackgroundresult)
+- [PluginBackgroundTaskContext](#pluginbackgroundtaskcontext)
 - [PluginBackgroundTool](#pluginbackgroundtool)
+- [PluginLocalBackgroundTool](#pluginlocalbackgroundtool)
 - [PluginTaskError](#plugintaskerror)
 - [PluginTaskOutcome](#plugintaskoutcome)
 - [PluginTaskRecord](#plugintaskrecord)
 - [PluginTaskSnapshot](#plugintasksnapshot)
 - [PluginTaskStatus](#plugintaskstatus)
+- [PluginWorkerBackgroundTool](#pluginworkerbackgroundtool)
 - [PluginWorkerContext](#pluginworkercontext)
 - [PluginWorkerDefinition](#pluginworkerdefinition)
 - [PluginWorkerService](#pluginworkerservice)
@@ -142,41 +145,109 @@ Worker success is not retroactively changed by presentation failure.
 formatError?: string;
 ```
 
+## PluginBackgroundTaskContext
+
+Public SDK type, exported as `PluginBackgroundTaskContext`. Import with `import type`; the SDK has no runtime exports.
+
+Runtime context passed to an in-process (code-only) background tool's `run` callback.
+
+```ts
+export interface PluginBackgroundTaskContext extends PluginToolContext {
+    readonly taskId: string;
+    readonly signal: AbortSignal;
+    setActivity(activity: string): void;
+}
+```
+
+**Related types:** [PluginToolContext](plugins.md#plugintoolcontext).
+
+**Member index** (including nested object members; inherited members are defined in the linked base types):
+
+- [taskId](#pluginbackgroundtaskcontext-taskid)
+- [signal](#pluginbackgroundtaskcontext-signal)
+- [setActivity](#pluginbackgroundtaskcontext-setactivity)
+
+### PluginBackgroundTaskContext taskId
+
+```ts
+readonly taskId: string;
+```
+
+### PluginBackgroundTaskContext signal
+
+Aborted when the learner cancels the job (END) or the plugin is deactivated.
+
+```ts
+readonly signal: AbortSignal;
+```
+
+### PluginBackgroundTaskContext setActivity
+
+Update the live status line shown on the background dispatch card and activity dock.
+
+```ts
+setActivity(activity: string): void;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `activity` | `string` |
+
+**Returns:** `void`.
+
 ## PluginBackgroundTool
 
 Public SDK type, exported as `PluginBackgroundTool`. Import with `import type`; the SDK has no runtime exports.
 
 A thin native-tool adapter, not another agent or tool execution framework.
+Specify `workerId` + `prepare` for an LLM worker, or `run` (+ optional `prepare`) for
+a zero-token in-process background task.
 
 ```ts
-export type PluginBackgroundTool<T extends TSchema = TSchema> = Omit<AgentTool<T>, "execute"> & {
-    workerId: string;
-    prepare(input: Static<T>, context: PluginToolContext): Omit<PluginWorkerStartOptions, "requestId" | "purpose"> | Promise<Omit<PluginWorkerStartOptions, "requestId" | "purpose">>;
+export type PluginBackgroundTool<T extends TSchema = TSchema> = PluginWorkerBackgroundTool<T> | PluginLocalBackgroundTool<T>;
+```
+
+**Related types:** [PluginLocalBackgroundTool](plugin-workers.md#pluginlocalbackgroundtool), [PluginWorkerBackgroundTool](plugin-workers.md#pluginworkerbackgroundtool).
+
+## PluginLocalBackgroundTool
+
+Public SDK type, exported as `PluginLocalBackgroundTool`. Import with `import type`; the SDK has no runtime exports.
+
+A thin native-tool adapter executed directly in Node (no LLM worker or tokens).
+Use when waiting on external events, hardware/UI round trips, or deterministic work
+that still needs the ack-now / steer-later job lifecycle.
+
+```ts
+export type PluginLocalBackgroundTool<T extends TSchema = TSchema> = Omit<AgentTool<T>, "execute"> & {
+    workerId?: never;
+    prepare?: (input: Static<T>, context: PluginToolContext) => unknown | Promise<unknown>;
+    run(prepared: unknown, context: PluginBackgroundTaskContext): unknown | Promise<unknown>;
     format(outcome: PluginTaskOutcome, context: PluginToolContext): PluginBackgroundPresentation | Promise<PluginBackgroundPresentation>;
 };
 ```
 
-**Related types:** [PluginBackgroundPresentation](plugin-workers.md#pluginbackgroundpresentation), [PluginTaskOutcome](plugin-workers.md#plugintaskoutcome), [PluginToolContext](plugins.md#plugintoolcontext), [PluginWorkerStartOptions](plugin-workers.md#pluginworkerstartoptions).
+**Related types:** [PluginBackgroundPresentation](plugin-workers.md#pluginbackgroundpresentation), [PluginBackgroundTaskContext](plugin-workers.md#pluginbackgroundtaskcontext), [PluginTaskOutcome](plugin-workers.md#plugintaskoutcome), [PluginToolContext](plugins.md#plugintoolcontext).
 
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
-- [workerId](#pluginbackgroundtool-workerid)
-- [prepare](#pluginbackgroundtool-prepare)
-- [format](#pluginbackgroundtool-format)
+- [workerId](#pluginlocalbackgroundtool-workerid)
+- [prepare](#pluginlocalbackgroundtool-prepare)
+- [run](#pluginlocalbackgroundtool-run)
+- [format](#pluginlocalbackgroundtool-format)
 
-### PluginBackgroundTool workerId
+### PluginLocalBackgroundTool workerId
 
 ```ts
-workerId: string;
+workerId?: never;
 ```
 
-### PluginBackgroundTool prepare
+### PluginLocalBackgroundTool prepare
 
-Derive worker input, prompt and explicit limits without side effects. The host
-supplies request identity and forces background purpose.
+Optional pre-acceptance validation/preparation run before acknowledging the tool call.
+Throwing rejects the tool call immediately in the calling turn without creating a job.
 
 ```ts
-prepare(input: Static<T>, context: PluginToolContext): Omit<PluginWorkerStartOptions, "requestId" | "purpose"> | Promise<Omit<PluginWorkerStartOptions, "requestId" | "purpose">>;
+prepare?: (input: Static<T>, context: PluginToolContext) => unknown | Promise<unknown>;
 ```
 
 | Parameter | Type |
@@ -184,9 +255,25 @@ prepare(input: Static<T>, context: PluginToolContext): Omit<PluginWorkerStartOpt
 | `input` | `Static<T>` |
 | `context` | `PluginToolContext` |
 
-**Returns:** `Omit<PluginWorkerStartOptions, "requestId" \| "purpose"> \| Promise<Omit<PluginWorkerStartOptions, "requestId" \| "purpose">>`.
+**Returns:** `unknown \| Promise<unknown>`.
 
-### PluginBackgroundTool format
+### PluginLocalBackgroundTool run
+
+Asynchronous in-process work run after immediate acknowledgement. Must resolve to
+finite, acyclic JSON (or undefined, stored as null). Cooperate with `context.signal`.
+
+```ts
+run(prepared: unknown, context: PluginBackgroundTaskContext): unknown | Promise<unknown>;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `prepared` | `unknown` |
+| `context` | `PluginBackgroundTaskContext` |
+
+**Returns:** `unknown \| Promise<unknown>`.
+
+### PluginLocalBackgroundTool format
 
 Turn a terminal outcome into model text and optional rendered data; keep this
 side-effect free. Failure records a presentation error, not a different task
@@ -439,6 +526,67 @@ Public SDK type, exported as `PluginTaskStatus`. Import with `import type`; the 
 ```ts
 export type PluginTaskStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
 ```
+
+## PluginWorkerBackgroundTool
+
+Public SDK type, exported as `PluginWorkerBackgroundTool`. Import with `import type`; the SDK has no runtime exports.
+
+A thin native-tool adapter backed by a registered LLM worker (`workers.register`).
+
+```ts
+export type PluginWorkerBackgroundTool<T extends TSchema = TSchema> = Omit<AgentTool<T>, "execute"> & {
+    workerId: string;
+    prepare(input: Static<T>, context: PluginToolContext): Omit<PluginWorkerStartOptions, "requestId" | "purpose"> | Promise<Omit<PluginWorkerStartOptions, "requestId" | "purpose">>;
+    format(outcome: PluginTaskOutcome, context: PluginToolContext): PluginBackgroundPresentation | Promise<PluginBackgroundPresentation>;
+};
+```
+
+**Related types:** [PluginBackgroundPresentation](plugin-workers.md#pluginbackgroundpresentation), [PluginTaskOutcome](plugin-workers.md#plugintaskoutcome), [PluginToolContext](plugins.md#plugintoolcontext), [PluginWorkerStartOptions](plugin-workers.md#pluginworkerstartoptions).
+
+**Member index** (including nested object members; inherited members are defined in the linked base types):
+
+- [workerId](#pluginworkerbackgroundtool-workerid)
+- [prepare](#pluginworkerbackgroundtool-prepare)
+- [format](#pluginworkerbackgroundtool-format)
+
+### PluginWorkerBackgroundTool workerId
+
+```ts
+workerId: string;
+```
+
+### PluginWorkerBackgroundTool prepare
+
+Derive worker input, prompt and explicit limits without side effects. The host
+supplies request identity and forces background purpose.
+
+```ts
+prepare(input: Static<T>, context: PluginToolContext): Omit<PluginWorkerStartOptions, "requestId" | "purpose"> | Promise<Omit<PluginWorkerStartOptions, "requestId" | "purpose">>;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `input` | `Static<T>` |
+| `context` | `PluginToolContext` |
+
+**Returns:** `Omit<PluginWorkerStartOptions, "requestId" \| "purpose"> \| Promise<Omit<PluginWorkerStartOptions, "requestId" \| "purpose">>`.
+
+### PluginWorkerBackgroundTool format
+
+Turn a terminal outcome into model text and optional rendered data; keep this
+side-effect free. Failure records a presentation error, not a different task
+outcome; restart delivery may use persisted fallback without rerunning it.
+
+```ts
+format(outcome: PluginTaskOutcome, context: PluginToolContext): PluginBackgroundPresentation | Promise<PluginBackgroundPresentation>;
+```
+
+| Parameter | Type |
+| --- | --- |
+| `outcome` | `PluginTaskOutcome` |
+| `context` | `PluginToolContext` |
+
+**Returns:** `PluginBackgroundPresentation \| Promise<PluginBackgroundPresentation>`.
 
 ## PluginWorkerContext
 

@@ -65,8 +65,16 @@ export interface PluginTaskSnapshot extends PluginTaskRecord {
 export type PluginTaskOutcome =
 	| { id: string; status: "succeeded"; result: unknown }
 	| { id: string; status: "failed" | "cancelled" | "interrupted"; error: PluginTaskError };
-/** A thin native-tool adapter, not another agent or tool execution framework. */
-export type PluginBackgroundTool<T extends TSchema = TSchema> = Omit<AgentTool<T>, "execute"> & {
+/** Runtime context passed to an in-process (code-only) background tool's `run` callback. */
+export interface PluginBackgroundTaskContext extends PluginToolContext {
+	readonly taskId: string;
+	/** Aborted when the learner cancels the job (END) or the plugin is deactivated. */
+	readonly signal: AbortSignal;
+	/** Update the live status line shown on the background dispatch card and activity dock. */
+	setActivity(activity: string): void;
+}
+/** A thin native-tool adapter backed by a registered LLM worker (`workers.register`). */
+export type PluginWorkerBackgroundTool<T extends TSchema = TSchema> = Omit<AgentTool<T>, "execute"> & {
 	workerId: string;
 	/** Derive worker input, prompt and explicit limits without side effects. The host
 	 * supplies request identity and forces background purpose. */
@@ -77,6 +85,28 @@ export type PluginBackgroundTool<T extends TSchema = TSchema> = Omit<AgentTool<T
 	 * outcome; restart delivery may use persisted fallback without rerunning it. */
 	format(outcome: PluginTaskOutcome, context: PluginToolContext): PluginBackgroundPresentation | Promise<PluginBackgroundPresentation>;
 };
+/** A thin native-tool adapter executed directly in Node (no LLM worker or tokens).
+ * Use when waiting on external events, hardware/UI round trips, or deterministic work
+ * that still needs the ack-now / steer-later job lifecycle. */
+export type PluginLocalBackgroundTool<T extends TSchema = TSchema> = Omit<AgentTool<T>, "execute"> & {
+	workerId?: never;
+	/** Optional pre-acceptance validation/preparation run before acknowledging the tool call.
+	 * Throwing rejects the tool call immediately in the calling turn without creating a job. */
+	prepare?: (input: Static<T>, context: PluginToolContext) => unknown | Promise<unknown>;
+	/** Asynchronous in-process work run after immediate acknowledgement. Must resolve to
+	 * finite, acyclic JSON (or undefined, stored as null). Cooperate with `context.signal`. */
+	run(prepared: unknown, context: PluginBackgroundTaskContext): unknown | Promise<unknown>;
+	/** Turn a terminal outcome into model text and optional rendered data; keep this
+	 * side-effect free. Failure records a presentation error, not a different task
+	 * outcome; restart delivery may use persisted fallback without rerunning it. */
+	format(outcome: PluginTaskOutcome, context: PluginToolContext): PluginBackgroundPresentation | Promise<PluginBackgroundPresentation>;
+};
+/** A thin native-tool adapter, not another agent or tool execution framework.
+ * Specify `workerId` + `prepare` for an LLM worker, or `run` (+ optional `prepare`) for
+ * a zero-token in-process background task. */
+export type PluginBackgroundTool<T extends TSchema = TSchema> =
+	| PluginWorkerBackgroundTool<T>
+	| PluginLocalBackgroundTool<T>;
 export interface PluginBackgroundPresentation {
 	text: string;
 	data?: unknown;

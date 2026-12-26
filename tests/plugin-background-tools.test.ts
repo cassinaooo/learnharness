@@ -9,7 +9,7 @@ import { createFauxCore, fauxAssistantMessage, fauxToolCall } from "@earendil-wo
 import type { JobRecord, SteerMessage } from "../src/core/contracts/jobs.ts";
 import type { JobStore } from "../src/core/ports.ts";
 import type { TurnRunner } from "../src/server/jobs.ts";
-import type { PluginBackgroundResult, PluginBackgroundTool, PluginTaskOutcome, PluginTaskRecord, PluginWorkerService } from "../src/core/plugin-workers.ts";
+import type { PluginBackgroundResult, PluginBackgroundTaskContext, PluginBackgroundTool, PluginLocalBackgroundTool, PluginTaskOutcome, PluginTaskRecord, PluginWorkerBackgroundTool, PluginWorkerService } from "../src/core/plugin-workers.ts";
 
 // Recovery scans every chat/job in its store. Isolate before configuration
 // imports so this file's fake runner cannot deliver another test's markers.
@@ -61,7 +61,7 @@ function memoryJobs(): JobStore {
 	};
 }
 const schema = Type.Object({ query: Type.String() });
-function harness(overrides: Partial<PluginBackgroundTool<typeof schema>> = {}) {
+function harness(overrides: Partial<PluginWorkerBackgroundTool<typeof schema>> = {}) {
 	const jobStore = memoryJobs();
 	const active = new AbortController();
 	const aborts = new Map<string, AbortController>();
@@ -244,6 +244,7 @@ describe("native plugin background tool adapter", () => {
 		const h = harness();
 		const ack = await h.tool.execute("call", { query: "input" });
 		assert.match(ack.content[0]!.type === "text" ? ack.content[0]!.text : "", /Dispatched/);
+		assert.deepEqual(ack.details, { jobId: h.job().id, taskId: h.task().id, dispatched: true }, "the ack links the plugin task for renderers");
 		assert.equal(h.deliveries.length, 0);
 		assert.equal(h.task().purpose, "background");
 		assert.deepEqual(await h.tool.execute("call", { query: "retry" }), ack);
@@ -788,5 +789,191 @@ describe("shared native job integration regressions", () => {
 			recoverStaleJobs();
 			assert.equal(recovered, 1); assert.equal(respawned, 0);
 		} finally { h.cleanup(); }
+	});
+});
+
+describe("code-only (local) plugin background tools", () => {
+	function localHarness(overrides: Partial<PluginLocalBackgroundTool<typeof schema>> = {}) {
+		const jobStore = memoryJobs();
+		const active = new AbortController();
+		const aborts = new Map<string, AbortController>();
+		const deliveries: SteerMessage[] = [];
+		const released = deferred<void>();
+		const gate = deferred<unknown>();
+		let runCalls = 0;
+		let lastCtx: PluginBackgroundTaskContext | undefined;
+		const unusedWorkers: PluginWorkerService = {
+			register: () => () => {},
+			start: () => { throw new Error("LLM worker must never start for code-only background tools"); },
+			list: () => [],
+			get: () => { throw new Error("LLM worker must never be read for code-only background tools"); },
+			subscribe: () => () => {},
+			wait: () => Promise.reject(new Error("unused")),
+			cancel: () => {},
+			dispose: async () => {},
+		};
+		const definition: PluginLocalBackgroundTool<typeof schema> = {
+			name: "local_wait",
+			label: "Local wait",
+			description: "Wait in-process without LLM tokens",
+			parameters: schema,
+			run: async (prepared, ctx) => {
+				runCalls++;
+				lastCtx = ctx;
+				ctx.setActivity(`waiting: ${(prepared as { query: string }).query}`);
+				return gate.promise;
+			},
+			format: (outcome) => ({
+				text: outcome.status === "succeeded" ? `Local done: ${JSON.stringify(outcome.result)}` : `Local ${outcome.status}: ${outcome.error.message}`,
+				data: { status: outcome.status, result: outcome.status === "succeeded" ? outcome.result : null },
+			}),
+			...overrides,
+		};
+		const common = {
+			jobStore,
+			sourceCurrent: () => true,
+			deliver: async (steer: SteerMessage) => { deliveries.push(steer); await released.promise; },
+			registerAbort: (id: string, controller: AbortController) => { aborts.set(id, controller); },
+			unregisterAbort: (id: string) => { aborts.delete(id); },
+		};
+		const tool = createPluginBackgroundTool({
+			...common,
+			pluginId: "local-plugin",
+			context: { chatId: "chat", agent: "teacher", sessionKindId: "teach" as const },
+			definition,
+			workers: unusedWorkers,
+			signal: active.signal,
+			isActive: () => !active.signal.aborted,
+		});
+		return {
+			tool, jobStore, active, aborts, deliveries, released, gate, common,
+			counts: () => ({ runCalls }),
+			lastCtx: () => lastCtx,
+			job: () => jobStore.listJobs("chat")[0]!,
+		};
+	}
+
+	it("acks immediately without starting an LLM worker, updates activity, formats, and delivers", async () => {
+		const h = localHarness();
+		const ackPromise = h.tool.execute("call-1", { query: "scale" });
+		assert.equal(h.counts().runCalls, 0, "run is deferred until after ack is accepted");
+		const ack = await ackPromise;
+		assert.match(ack.content[0]!.type === "text" ? ack.content[0]!.text : "", /Dispatched local_wait/);
+		const taskId = (ack.details as { taskId?: string }).taskId;
+		assert.match(taskId ?? "", /^local_[a-f0-9]{24}$/);
+		assert.equal(h.job().plugin?.workerId, undefined);
+		assert.equal(h.job().plugin?.taskId, taskId);
+		assert.deepEqual(await h.tool.execute("call-1", { query: "retry" }), ack, "retries dedupe cleanly");
+		await flush();
+		assert.equal(h.counts().runCalls, 1);
+		assert.equal(h.lastCtx()!.taskId, taskId);
+		assert.equal(h.job().activity, "waiting: scale");
+		assert.equal(h.deliveries.length, 0);
+		h.gate.resolve({ score: 95 });
+		await flush();
+		assert.equal(h.job().status, "done");
+		assert.equal(h.deliveries.length, 1);
+		assert.equal(h.deliveries[0]!.content, 'Local done: {"score":95}');
+		assert.deepEqual(result(h.job()).data, { status: "succeeded", result: { score: 95 } });
+		assert.equal(h.aborts.size, 0);
+		h.released.resolve();
+		await flush();
+	});
+
+	it("rejects synchronously in prepare before creating a job or calling run", async () => {
+		const h = localHarness({
+			prepare: (input) => {
+				if (input.query === "bad") throw new Error("invalid input");
+				return { query: input.query.toUpperCase() };
+			},
+		});
+		await assert.rejects(h.tool.execute("call-bad", { query: "bad" }), /invalid input/);
+		assert.equal(h.jobStore.listJobs("chat").length, 0);
+		assert.equal(h.counts().runCalls, 0);
+
+		await h.tool.execute("call-ok", { query: "good" });
+		await flush();
+		assert.equal(h.job().activity, "waiting: GOOD");
+		h.gate.resolve(false);
+		h.released.resolve();
+		await flush();
+		assert.deepEqual(result(h.job()).outcome, { id: h.job().plugin!.taskId, status: "succeeded", result: false });
+	});
+
+	it("aborts run signal on learner END and preserves learner-abort semantics", async () => {
+		let runSignalAborted = false;
+		const h = localHarness({
+			run: (_prepared, ctx) => new Promise((_resolve, reject) => {
+				ctx.signal.addEventListener("abort", () => { runSignalAborted = true; reject(new Error("aborted")); }, { once: true });
+			}),
+		});
+		await h.tool.execute("call-abort", { query: "q" });
+		await flush();
+		h.jobStore.updateJob(h.job().id, { status: "error", error: "Aborted by learner", activity: "aborted" });
+		h.aborts.get(h.job().id)!.abort();
+		await flush();
+		assert.equal(runSignalAborted, true);
+		assert.equal(result(h.job()).outcome.status, "cancelled");
+		assert.equal(h.deliveries.length, 0);
+		assert.equal(h.aborts.size, 0);
+	});
+
+	it("records interrupted outcome without calling formatter when plugin is disabled mid-run", async () => {
+		let formats = 0;
+		const h = localHarness({
+			format: () => { formats++; return { text: "must not run" }; },
+		});
+		await h.tool.execute("call-disable", { query: "q" });
+		await flush();
+		h.active.abort();
+		await flush();
+		assert.equal(formats, 0);
+		assert.equal(result(h.job()).outcome.status, "interrupted");
+		assert.equal(h.deliveries.length, 1);
+		assert.equal(h.aborts.size, 0);
+		h.released.resolve();
+		await flush();
+	});
+
+	it("turns thrown run errors and non-JSON results into failed outcomes", async () => {
+		const h = localHarness({ run: async () => { throw new Error("device unplugged"); } });
+		await h.tool.execute("call-err", { query: "q" });
+		h.released.resolve();
+		await flush();
+		assert.equal(h.job().status, "error");
+		assert.equal(result(h.job()).outcome.status, "failed");
+		assert.match(h.deliveries[0]!.content, /device unplugged/);
+
+		const h2 = localHarness({ run: async () => ({ bad: () => {} }) });
+		await h2.tool.execute("call-json", { query: "q" });
+		h2.released.resolve();
+		await flush();
+		assert.equal(h2.job().status, "error");
+		assert.equal(result(h2.job()).outcome.status, "failed");
+		assert.match(h2.deliveries[0]!.content, /JSON/);
+	});
+
+	it("recovers interrupted in-process jobs on server restart without reading worker tasks", async () => {
+		const h = localHarness();
+		const job = h.jobStore.createJob({
+			kind: "plugin",
+			chatId: "chat",
+			toolCallId: "call-restart",
+			plugin: { pluginId: "local-plugin", toolName: "local_wait", requestId: "req", taskId: "local_abc", input: { query: "q" } },
+		});
+		h.released.resolve();
+		await recoverPluginBackgroundJob(job, {
+			...h.common,
+			readTask: () => { assert.fail("code-only job recovery must not read worker task store"); },
+		});
+		assert.equal(h.job().status, "error");
+		assert.deepEqual(result(h.job()).outcome, {
+			id: "local_abc",
+			status: "interrupted",
+			error: { code: "interrupted", message: "Server restarted before background tool completed" },
+		});
+		assert.equal(h.deliveries.length, 1);
+		assert.equal(h.deliveries[0]!.customType, "subagent-steer");
+		assert.match(h.deliveries[0]!.content, /Server restarted/);
 	});
 });

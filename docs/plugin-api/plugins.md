@@ -477,9 +477,10 @@ workers: PluginWorkerService;
 ### PluginBackendContext createBackgroundTool
 
 Return a native Pi tool bound to this conversation turn. It acknowledges
-worker acceptance immediately and delivers the terminal result later through
-native job/steer handling. Host-derived identity forces background purpose;
-task outcome and later formatting/delivery are separate.
+acceptance immediately and delivers the terminal result later through
+native job/steer handling. Supports both LLM-worker tasks (`workerId` +
+`prepare`, forcing background purpose) and zero-token in-process tasks
+(`run` + optional `prepare`). Task outcome and formatting/delivery stay separate.
 
 ```ts
 createBackgroundTool<T extends TSchema>(context: PluginToolContext, definition: PluginBackgroundTool<T>): AgentTool<T>;

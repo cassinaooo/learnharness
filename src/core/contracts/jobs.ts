@@ -22,7 +22,8 @@ export function isBuiltinJobKind(kind: JobKind): kind is BuiltinJobKind {
 export interface PluginJobMetadata {
 	pluginId: string;
 	toolName: string;
-	workerId: string;
+	/** Present for LLM-worker background tools; omitted for in-process (code-only) background tools. */
+	workerId?: string;
 	requestId: string;
 	taskId?: string;
 	input?: unknown;

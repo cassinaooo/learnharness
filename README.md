@@ -22,6 +22,20 @@ Instead of just giving you an explanation, it uses your answers and thinking to 
 
 ![LearnHarness teaching session](docs/assets/teaching-session.png)
 
+## Changes in this fork
+
+This fork tracks upstream [amosblomqvist/learnharness](https://github.com/amosblomqvist/learnharness) and adds:
+
+- **MIDI Practice plugin ([`plugins/midi-practice`](plugins/midi-practice/README.md))** — Interactive Web MIDI music practice with agent-authored browser modules in `<project>/lib/` (`theory.js`, `compare.js`, `play.js`, `sequence-exercise.js`), a unified Canvas 2D **Example + You** dual-deck keybed with optional falling-notes tracks and timing feedback, mandatory piano fingering notation (`R1`–`R5`, `L1`–`L5`) across all playback/exercise APIs, inline chat cards, a dedicated **MIDI Practice** monitor/stage view, a free-form **Chat** session kind (`midi-practice:chat`), and project-scoped file/shell/process tools.
+- **Zero-token in-process background tools** — Extends `createBackgroundTool` ([`src/core/plugin-workers.ts`](src/core/plugin-workers.ts), [`src/server/plugin-background-tools.ts`](src/server/plugin-background-tools.ts)) with a `run` (+ optional `prepare`) mode for deterministic, code-only async tasks that use the native ack-now / steer-later job lifecycle without spawning an LLM worker or spending tokens (used by `midi_exercise` to await browser reports directly).
+- **Per-project `learn` CLI and persistent project folders** — Adds [`bin/learn.mjs`](bin/learn.mjs), a local project registry (`~/.learnharness/projects.json`), and a sidebar **Projects** dialog. Each project persists its full conversation history across all modes, knowledge graph, jobs, plugin data, `settings.json`, and `prompts/` inside `<folder>/.learnharness/`.
+- **Optional Tailscale Service exposure (`svc:learn`)** — Adds `npm run tailnet:setup` ([`scripts/tailnet-setup.mjs`](scripts/tailnet-setup.mjs), [`src/store/tailnet.ts`](src/store/tailnet.ts)) to expose `npm run dev` and `learn` project slots over HTTPS on a Tailscale tailnet while keeping local servers bound to `127.0.0.1`.
+- **Google Vertex AI ADC support** — Detects Application Default Credentials for `google-vertex` alongside API-key providers ([`src/server/keys.ts`](src/server/keys.ts), [`src/server/model-catalog.ts`](src/server/model-catalog.ts)).
+
+![MIDI Practice dual-deck exercise with falling notes and fingering](docs/assets/midi-practice-exercise.png)
+
+![MIDI Practice completed exercise result and AI coaching feedback](docs/assets/midi-practice-feedback.png)
+
 ## How it works
 
 1. **Measure.** Before teaching, the agent finds where your understanding ends on each part the lesson depends on. Your answers, confidence, and thinking show it where to start.
