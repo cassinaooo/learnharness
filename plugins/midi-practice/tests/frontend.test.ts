@@ -85,6 +85,17 @@ describe("seed modules", () => {
     assert.deepEqual(parseFingering("l4"), { hand: "L", finger: 4 });
     assert.throws(() => parseSequence({ notes: ["C4", "D4"] }), /Missing fingering/);
     assert.throws(() => parseSequence({ events: [{ note: "C4", beat: 0 }] }), /Missing or invalid fingering/);
+    // Opt-out via fingering: false accepts plain note strings/chords and optional hand tags.
+    const optedOut = parseSequence({
+      fingering: false,
+      notes: [["C3", "G3"], { note: "E4", hand: "R" }],
+      noteBeats: 2,
+      legato: 1,
+    });
+    assert.deepEqual(
+      optedOut.map((e: { note: number; beat: number; hand?: string; finger?: number }) => [e.note, e.beat, e.hand, e.finger]),
+      [[48, 0, undefined, undefined], [55, 0, undefined, undefined], [64, 2, "R", undefined]],
+    );
   });
   it("widgets: computes aligned white/black keyboard geometry", () => {
     const layout = computeKeyboardLayout(49, 73); // C#3..C#5 expands cleanly to C3..D5

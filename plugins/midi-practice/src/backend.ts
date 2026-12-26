@@ -323,7 +323,7 @@ export async function activate(ctx: PluginBackendContext) {
         },
         {
           name: "midi_show", label: "Show MIDI module",
-          description: "Mount a lib/ module (export function mount(el, api, args)) inline in the chat or in the MIDI Practice view, and return immediately. Every note in args.events or args.notes MUST specify hand (\"L\"|\"R\") and finger (1–5), e.g. fingering: \"R1\" or { hand: \"R\", finger: 1 }.",
+          description: "Mount a lib/ module (export function mount(el, api, args)) inline in the chat or in the MIDI Practice view, and return immediately. Every note in args.events or args.notes MUST specify hand (\"L\"|\"R\") and finger (1–5), e.g. fingering: \"R1\", unless you explicitly set args.fingering = false for long/chordal sequences.",
           parameters: { type: "object", properties: { module: moduleParam, args: argsParam, where }, required: ["module", "where"], additionalProperties: false },
           execute: async (toolCallId: string, input: { module: string; args?: unknown; where: "inline" | "view" }) => {
             const module = resolveModule(paths, input.module);
@@ -334,7 +334,7 @@ export async function activate(ctx: PluginBackendContext) {
         },
         ctx.createBackgroundTool(context, {
           name: "midi_exercise", label: "MIDI exercise",
-          description: `Mount a lib/ exercise module and wait for the learner. Every note in args.events or args.notes MUST specify hand ("L"|"R") and finger (1–5), e.g. fingering: "R1". The module calls api.finish(result); that result arrives later as a separate message and starts your next turn. After calling this, end your turn. timeoutMin defaults to ${EXERCISE_DEFAULT_MIN} (max ${EXERCISE_MAX_MIN}).`,
+          description: `Mount a lib/ exercise module and wait for the learner. Every note in args.events or args.notes MUST specify hand ("L"|"R") and finger (1–5), e.g. fingering: "R1", unless you explicitly set args.fingering = false for long/chordal sequences. The module calls api.finish(result); that result arrives later as a separate message and starts your next turn. After calling this, end your turn. timeoutMin defaults to ${EXERCISE_DEFAULT_MIN} (max ${EXERCISE_MAX_MIN}).`,
           parameters: { type: "object", properties: { module: moduleParam, args: argsParam, where, timeoutMin: { type: "integer", minimum: 1, maximum: EXERCISE_MAX_MIN } }, required: ["module", "where"], additionalProperties: false } as never,
           prepare(input: { module: string; args?: unknown; where: "inline" | "view"; timeoutMin?: number }): PreparedExercise {
             const module = resolveModule(paths, input.module);

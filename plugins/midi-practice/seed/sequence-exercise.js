@@ -1,15 +1,16 @@
-// Generic "play this sequence" exercise: Example + You keybeds, falling-notes tracks with ghost markers, mandatory fingering, count-in + metronome, recording, scoring (compare.js), and result submission.
+// Generic "play this sequence" exercise: Example + You keybeds, falling-notes tracks with ghost markers, Pause/Resume (1-bar resume count-in), optional fingering opt-out, click track, recording, scoring (compare.js), and result submission.
 import { compare } from "./compare.js";
 import { noteName } from "./theory.js";
 import { parseSequence, rangeFor } from "./play.js";
 
 /**
- * args: { title?, instructions?, events|notes (mandatory fingering — see play.js),
+ * args: { title?, instructions?, events|notes (fingering required by default; set fingering: false to opt out),
  *         bpm = 70, beatsPerBar = 4, countInBars = 1, metronome = true, showTrack = true,
- *         toleranceBeats = 0.5, ignoreOctave = false, allowListen = true }
+ *         fingering = true, toleranceBeats = 0.5, ignoreOctave = false, allowListen = true }
  * Result (api.finish): { summary, attempts: [...], best, bpm, target }
  */
 export function mount(el, api, args = {}) {
+  const showFingering = args.fingering !== false && args.showFingering !== false;
   const target = parseSequence(args);
   const bpm = args.bpm ?? 70;
   const perBar = args.beatsPerBar ?? 4;
@@ -41,6 +42,7 @@ export function mount(el, api, args = {}) {
     bpm,
     beatsPerBar: perBar,
     showTrack: args.showTrack !== false,
+    showFingering,
     ...(args.metronome === false ? { clickTrack: false } : {}),
     onClickTrackChange: (enabled) => { running?.metro?.setMuted(!enabled); },
     toleranceBeats: args.toleranceBeats ?? 0.5,
@@ -49,19 +51,27 @@ export function mount(el, api, args = {}) {
 
   const attempts = [];
 
+  const clearTimers = (runObj) => {
+    if (!runObj) return;
+    for (const t of runObj.timers) clearTimeout(t);
+    runObj.timers = [];
+  };
+
   const stopRun = () => {
     if (!running) return;
     running.metro?.stop();
     running.demo?.stop();
-    for (const t of running.timers) clearTimeout(t);
+    clearTimers(running);
     deck.stopPlay();
     running = null;
+    status.textContent = "";
+    renderControls();
   };
 
   const listen = () => {
     stopRun();
     const startAt = api.midi.now() + 200;
-    const demo = api.schedule(target, { bpm, startAt });
+    const demo = api.schedule(target, { bpm, startAt, fingering: showFingering });
     const metro = api.metronome({
       bpm,
       beatsPerBar: perBar,
@@ -70,9 +80,18 @@ export function mount(el, api, args = {}) {
       muted: !deck.isClickEnabled(),
     });
     deck.startPlay({ zeroAtMs: startAt, mode: "demo", endBeat: lastBeat + 0.5 });
-    running = { demo, metro, timers: [] };
+    const current = { kind: "demo", paused: false, pausedBeat: 0, demo, metro, timers: [] };
+    running = current;
     status.textContent = "Listening to model…";
-    demo.done.then(() => { if (running?.demo === demo) { metro.stop(); running = null; status.textContent = ""; } });
+    renderControls();
+    demo.done.then(() => {
+      if (running === current && !current.paused && current.demo === demo) {
+        metro.stop();
+        running = null;
+        status.textContent = "";
+        renderControls();
+      }
+    });
   };
 
   const start = () => {
@@ -92,13 +111,89 @@ export function mount(el, api, args = {}) {
     });
     deck.startPlay({ zeroAtMs: zero, mode: "exercise", endBeat: lastBeat + 1 });
     const timers = [];
-    running = { metro, timers, recorder };
+    running = { kind: "exercise", paused: false, pausedBeat: 0, metro, timers, recorder };
     for (let i = 0; i < countInBeats; i++) {
       timers.push(setTimeout(() => { status.textContent = `Count-in: ${i + 1} / ${countInBeats}`; }, Math.max(0, startAt + i * beatMs - api.midi.now())));
     }
     timers.push(setTimeout(() => { status.textContent = "Play!"; }, Math.max(0, zero - api.midi.now())));
     const endAt = zero + (lastBeat + 1) * beatMs;
     timers.push(setTimeout(() => finishAttempt(), Math.max(0, endAt - api.midi.now())));
+    renderControls();
+  };
+
+  const togglePause = () => {
+    if (!running) return;
+    const beatMs = api.beatMs(bpm);
+    if (!running.paused) {
+      const b = deck.pause();
+      running.paused = true;
+      running.pausedBeat = b ?? 0;
+      running.metro?.stop();
+      running.metro = null;
+      running.demo?.stop();
+      running.demo = null;
+      running.recorder?.pause();
+      clearTimers(running);
+      status.textContent = "Paused";
+      renderControls();
+      return;
+    }
+
+    // Resume from pausedBeat
+    const resumeFromBeat = Math.max(0, running.pausedBeat);
+    if (running.kind === "demo") {
+      const startAt = api.midi.now() + 120;
+      const remaining = Math.max(0.5, lastBeat + 0.5 - resumeFromBeat);
+      const demo = api.schedule(target, { bpm, startAt, fromBeat: resumeFromBeat, fingering: showFingering });
+      const metro = api.metronome({
+        bpm,
+        beatsPerBar: perBar,
+        startAt,
+        bars: Math.ceil(remaining / perBar),
+        muted: !deck.isClickEnabled(),
+      });
+      deck.resume({ zeroAtMs: startAt - resumeFromBeat * beatMs });
+      const current = running;
+      current.paused = false;
+      current.demo = demo;
+      current.metro = metro;
+      status.textContent = "Listening to model…";
+      renderControls();
+      demo.done.then(() => {
+        if (running === current && !current.paused && current.demo === demo) {
+          metro.stop();
+          running = null;
+          status.textContent = "";
+          renderControls();
+        }
+      });
+      return;
+    }
+
+    // Live exercise resume: 1-bar count-in leading right back into resumeFromBeat.
+    const countInStart = api.midi.now() + 250;
+    const resumeAtMs = countInStart + perBar * beatMs;
+    const zero = resumeAtMs - resumeFromBeat * beatMs;
+    const remaining = Math.max(1, lastBeat + 1 - resumeFromBeat);
+    const metro = api.metronome({
+      bpm,
+      beatsPerBar: perBar,
+      startAt: countInStart,
+      bars: Math.ceil((perBar + remaining) / perBar),
+      muted: !deck.isClickEnabled(),
+    });
+    running.recorder.resume(zero, { ignoreBeforeMs: resumeAtMs - Math.min(150, beatMs * 0.25) });
+    deck.resume({ zeroAtMs: zero, countInStartMs: countInStart, resumeAtMs });
+    running.paused = false;
+    running.metro = metro;
+    running.timers = [];
+    for (let i = 0; i < perBar; i++) {
+      running.timers.push(setTimeout(() => { status.textContent = `Resuming: ${i + 1} / ${perBar}`; }, Math.max(0, countInStart + i * beatMs - api.midi.now())));
+    }
+    running.timers.push(setTimeout(() => { status.textContent = "Play!"; }, Math.max(0, resumeAtMs - api.midi.now())));
+    const endAt = zero + (lastBeat + 1) * beatMs;
+    running.timers.push(setTimeout(() => finishAttempt(), Math.max(0, endAt - api.midi.now())));
+    renderControls();
   };
 
   const finishAttempt = () => {
@@ -134,7 +229,14 @@ export function mount(el, api, args = {}) {
         ? `${attempts.length} attempt(s). Latest: ${last.summary}. Best score: ${Math.round(best.score * 100)}%.`
         : "No attempts recorded.",
       attempts, best, bpm, title: args.title ?? null,
-      target: target.map((e) => ({ note: e.note, name: noteName(e.note), beat: e.beat, duration: e.duration, hand: e.hand, finger: e.finger })),
+      target: target.map((e) => ({
+        note: e.note,
+        name: noteName(e.note),
+        beat: e.beat,
+        duration: e.duration,
+        ...(e.hand ? { hand: e.hand } : {}),
+        ...(e.finger ? { finger: e.finger } : {}),
+      })),
     });
   };
 
@@ -144,6 +246,7 @@ export function mount(el, api, args = {}) {
     controls.textContent = "";
     buttons = [
       api.ui.button(controls, { label: attempts.length ? "Try again" : "Start", onClick: start }),
+      api.ui.button(controls, { label: running?.paused ? "Resume" : "Pause", onClick: togglePause, variant: "outline", disabled: !running }),
       api.ui.button(controls, { label: "Stop", onClick: () => (running?.recorder ? finishAttempt() : stopRun()), variant: "outline" }),
       ...(args.allowListen !== false ? [api.ui.button(controls, { label: "Listen to model", onClick: listen, variant: "outline" })] : []),
       ...(api.canFinish && attempts.length ? [api.ui.button(controls, { label: "Submit result", onClick: send, variant: "secondary" })] : []),

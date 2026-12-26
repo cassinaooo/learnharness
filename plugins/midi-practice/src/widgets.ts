@@ -1,5 +1,5 @@
 import { clickAudio } from "./audio.ts";
-import { formatFingering, type Finger, type Fingering, type Hand } from "./fingering.ts";
+import { formatFingering, type Finger, type Fingering, type Hand, type OptionalFingering } from "./fingering.ts";
 import { noteName, type MidiEvent, type MidiHub } from "./midi.ts";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -289,8 +289,8 @@ export interface TrackEvent {
   note: number;
   beat: number;
   duration: number;
-  hand: Hand;
-  finger: Finger;
+  hand?: Hand;
+  finger?: Finger;
   velocity?: number;
 }
 
@@ -303,6 +303,8 @@ export interface DualDeckOptions {
   lookaheadBeats?: number;
   /** Default true: shows falling-notes highways above both Example and You keybeds. */
   showTrack?: boolean;
+  /** Show finger numbers on falling bars and keybed circles (defaults to true when events have finger markings). */
+  showFingering?: boolean;
   /** Optional initial click-track state (defaults to saved preference or true). */
   clickTrack?: boolean;
   /** Called whenever the user toggles Click: On / Off in the toolbar. */
@@ -327,6 +329,11 @@ export interface LiveHitFeedback {
 export interface DualDeckHandle {
   /** Start synchronized visual playback on both decks anchored at beat 0 = `zeroAtMs`. */
   startPlay(opts: { zeroAtMs: number; mode: "demo" | "exercise"; endBeat?: number }): void;
+  /** Freeze active playback at the current beat; returns the paused beat or null if idle. */
+  pause(): number | null;
+  /** Resume a paused run, optionally holding at the paused beat during a count-in until `resumeAtMs`. */
+  resume(opts: { zeroAtMs: number; countInStartMs?: number; resumeAtMs?: number }): void;
+  isPaused(): boolean;
   /** Stop visual transport (preserves last ghost markers until reset or next run). */
   stopPlay(): void;
   /** Clear ghost markers, sparks, ripples, and flow aura. */
@@ -445,6 +452,9 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
   const toleranceBeats = initial.toleranceBeats ?? 0.5;
   const ignoreOctave = initial.ignoreOctave ?? false;
   let showTrack = initial.showTrack !== false;
+  const showFingering = initial.showFingering !== undefined
+    ? initial.showFingering
+    : events.some((e) => e.finger !== undefined);
   const CLICK_STORAGE_KEY = "mp:click-track";
   const readStoredClick = (): boolean | null => {
     try {
@@ -474,7 +484,13 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
     span.append(dot, document.createTextNode(text));
     return span;
   };
-  legend.append(pill("L", "L (1–5)"), pill("R", "R (1–5)"));
+  const syncLegend = () => {
+    legend.textContent = "";
+    const hasHands = events.some((e) => e.hand === "L" || e.hand === "R");
+    if (showFingering) legend.append(pill("L", "L (1–5)"), pill("R", "R (1–5)"));
+    else if (hasHands) legend.append(pill("L", "L"), pill("R", "R"));
+  };
+  syncLegend();
 
   const beatStrip = document.createElement("div");
   beatStrip.className = "mp-beat-strip";
@@ -562,11 +578,21 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
     matchedTargets: Set<number>;
     openGhosts: Map<number, GhostMarker>;
     lastBeatIndex: number;
+    pausedBeat: number | null;
+    resumeAtMs: number | null;
+    countInStartMs: number | null;
   } | null = null;
 
-  const restingFingers = (): Map<number, Fingering> => {
-    const m = new Map<number, Fingering>();
-    for (const e of events) if (!m.has(e.note)) m.set(e.note, { hand: e.hand, finger: e.finger });
+  const restingFingers = (): Map<number, OptionalFingering> => {
+    const m = new Map<number, OptionalFingering>();
+    for (const e of events) {
+      if (!m.has(e.note)) {
+        m.set(e.note, {
+          ...(e.hand ? { hand: e.hand } : {}),
+          ...(showFingering && e.finger ? { finger: e.finger } : {}),
+        });
+      }
+    }
     return m;
   };
 
@@ -619,7 +645,12 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
     if (event.type === "noteon") heldYou.set(event.note, event.velocity);
     else heldYou.delete(event.note);
 
-    if (run && run.mode === "exercise") {
+    const gradingActive = Boolean(
+      run
+      && run.mode === "exercise"
+      && (run.pausedBeat === null || (run.resumeAtMs !== null && event.time >= run.resumeAtMs - 150)),
+    );
+    if (run && gradingActive) {
       const beatMs = 60_000 / bpm;
       const nowBeat = (event.time - run.zeroAtMs) / beatMs;
 
@@ -872,7 +903,7 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
         const by = yBottom - bh;
         const activeNow = currentBeat >= e.beat && currentBeat <= e.beat + e.duration;
         const matched = isYou && Boolean(run?.matchedTargets.has(i));
-        const pal = HAND_PALETTE[e.hand];
+        const pal = HAND_PALETTE[e.hand ?? "R"];
 
         ctx.save();
         if (isYou && matched) {
@@ -894,8 +925,8 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
         ctx.strokeRect(bx, by, bw, bh);
         ctx.shadowBlur = 0;
 
-        // Crisp finger digit anchored near bottom of bar (uniform size across white & black keys).
-        if (bh >= 13) {
+        // Crisp finger digit anchored near bottom of bar (omitted when fingering is opted out).
+        if (showFingering && e.finger !== undefined && bh >= 13) {
           ctx.fillStyle = pal.ink;
           ctx.font = "700 9.5px ui-sans-serif, system-ui, sans-serif";
           ctx.textAlign = "center";
@@ -982,8 +1013,8 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
     kbH: number,
     isYou: boolean,
     activeEx: Map<number, TrackEvent>,
-    upcomingEx: Map<number, Fingering>,
-    restMap: Map<number, Fingering>,
+    upcomingEx: Map<number, OptionalFingering>,
+    restMap: Map<number, OptionalFingering>,
     nowMs: number,
   ) => {
     const scaleY = kbH / KEY_WHITE_H;
@@ -998,8 +1029,10 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
         const t = (nowMs - flash.at) / flash.duration;
         flashAlpha = t >= 1 ? 0 : (1 - t) * (1 - t);
       }
-      const fingerInfo = !isYou
-        ? (exEv ? { hand: exEv.hand, finger: exEv.finger } : upcomingEx.get(g.note) ?? restMap.get(g.note))
+      const fingerInfo: OptionalFingering | undefined = !isYou
+        ? (exEv
+          ? { ...(exEv.hand ? { hand: exEv.hand } : {}), ...(showFingering && exEv.finger ? { finger: exEv.finger } : {}) }
+          : upcomingEx.get(g.note) ?? restMap.get(g.note))
         : undefined;
       const isActive = isYou ? heldYou.has(g.note) : Boolean(exEv);
       const isTarget = !isYou && Boolean(upcomingEx.get(g.note) ?? restMap.get(g.note));
@@ -1018,10 +1051,10 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
       if (flash && flashAlpha > 0.08) {
         fill = QUALITY_PALETTE[flash.quality].key;
       } else if (isActive) {
-        const pal = exEv ? HAND_PALETTE[exEv.hand] : HAND_PALETTE.R;
+        const pal = HAND_PALETTE[exEv?.hand ?? "R"];
         fill = g.black ? pal.keyBlack : pal.keyWhite;
       } else if (isTarget && fingerInfo) {
-        const pal = HAND_PALETTE[fingerInfo.hand];
+        const pal = HAND_PALETTE[fingerInfo.hand ?? "R"];
         fill = g.black ? pal.targetBlack : pal.targetWhite;
       } else {
         fill = g.black ? "#18181b" : "#f8fafc";
@@ -1053,7 +1086,7 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
         ctx.fillRect(x + 0.5, y, w - 1, h);
         ctx.restore();
       } else if (isActive && press > 0.1) {
-        const pal = exEv ? HAND_PALETTE[exEv.hand] : HAND_PALETTE.R;
+        const pal = HAND_PALETTE[exEv?.hand ?? "R"];
         ctx.save();
         ctx.globalCompositeOperation = "lighter";
         ctx.globalAlpha = 0.14 + press * 0.2;
@@ -1073,9 +1106,9 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
         ctx.fillText(noteName(g.note), g.cx, y + h - 3.5);
       }
 
-      // Finger circle on keys: uniform size and solid hand color scheme across white & black keys.
-      if (fingerInfo) {
-        const pal = HAND_PALETTE[fingerInfo.hand];
+      // Finger circle on keys: uniform size and solid hand color scheme across white & black keys (omitted when opted out).
+      if (showFingering && fingerInfo && fingerInfo.finger !== undefined) {
+        const pal = HAND_PALETTE[fingerInfo.hand ?? "R"];
         const r = FINGER_BADGE_R;
         const cy = g.black ? y + h - 11.5 : y + h - 19;
         ctx.beginPath();
@@ -1116,42 +1149,75 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
     if (!ctx) return false;
 
     const beatMs = 60_000 / bpm;
-    const currentBeat = run ? (nowMs - run.zeroAtMs) / beatMs : -0.35;
+    let currentBeat = -0.35;
+    let animatingRun = false;
 
     if (run) {
-      const beatIdx = Math.floor(currentBeat);
-      if (beatIdx !== run.lastBeatIndex) {
-        run.lastBeatIndex = beatIdx;
-        setBeatDot(beatIdx);
-      }
-      if (run.mode === "exercise" && streak > 0) {
-        for (let i = 0; i < events.length; i++) {
-          if (!run.matchedTargets.has(i) && currentBeat > events[i]!.beat + toleranceBeats + 0.05) {
-            streak = 0;
-            break;
+      if (run.pausedBeat !== null) {
+        if (run.resumeAtMs !== null && nowMs >= run.resumeAtMs) {
+          run.pausedBeat = null;
+          run.resumeAtMs = null;
+          run.countInStartMs = null;
+          run.lastBeatIndex = Number.NaN;
+          currentBeat = (nowMs - run.zeroAtMs) / beatMs;
+          animatingRun = true;
+        } else {
+          currentBeat = run.pausedBeat;
+          if (run.countInStartMs !== null && run.resumeAtMs !== null) {
+            animatingRun = true;
+            if (nowMs >= run.countInStartMs) {
+              const beatIdx = Math.floor((nowMs - run.countInStartMs) / beatMs);
+              if (beatIdx !== run.lastBeatIndex) {
+                run.lastBeatIndex = beatIdx;
+                setBeatDot(beatIdx);
+              }
+            }
           }
         }
+      } else {
+        currentBeat = (nowMs - run.zeroAtMs) / beatMs;
+        animatingRun = true;
       }
-      if (currentBeat > run.endBeat + 0.5) {
-        run = null;
-        setBeatDot(null);
+
+      if (run.pausedBeat === null) {
+        const beatIdx = Math.floor(currentBeat);
+        if (beatIdx !== run.lastBeatIndex) {
+          run.lastBeatIndex = beatIdx;
+          setBeatDot(beatIdx);
+        }
+        if (run.mode === "exercise" && streak > 0) {
+          for (let i = 0; i < events.length; i++) {
+            if (!run.matchedTargets.has(i) && currentBeat > events[i]!.beat + toleranceBeats + 0.05) {
+              streak = 0;
+              break;
+            }
+          }
+        }
+        if (currentBeat > run.endBeat + 0.5) {
+          run = null;
+          animatingRun = false;
+          setBeatDot(null);
+        }
       }
     }
 
     const activeEx = new Map<number, TrackEvent>();
-    const upcomingEx = new Map<number, Fingering>();
+    const upcomingEx = new Map<number, OptionalFingering>();
     const restMap = restingFingers();
     if (run) {
       for (const e of events) {
         if (currentBeat >= e.beat && currentBeat < e.beat + Math.max(0.08, e.duration)) {
           activeEx.set(e.note, e);
         } else if (e.beat >= currentBeat - 0.05 && e.beat <= currentBeat + 1.05 && !upcomingEx.has(e.note)) {
-          upcomingEx.set(e.note, { hand: e.hand, finger: e.finger });
+          upcomingEx.set(e.note, {
+            ...(e.hand ? { hand: e.hand } : {}),
+            ...(showFingering && e.finger ? { finger: e.finger } : {}),
+          });
         }
       }
     }
 
-    let needsMoreFrames = Boolean(run);
+    let needsMoreFrames = animatingRun;
     const stepSprings = (
       springs: Map<number, number>,
       targetOf: (note: number) => number,
@@ -1309,8 +1375,50 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
         matchedTargets: new Set(),
         openGhosts: new Map(),
         lastBeatIndex: Number.NaN,
+        pausedBeat: null,
+        resumeAtMs: null,
+        countInStartMs: null,
       };
       wake();
+    },
+    pause() {
+      if (!run) return null;
+      if (run.pausedBeat !== null) {
+        run.resumeAtMs = null;
+        run.countInStartMs = null;
+        setBeatDot(null);
+        drawFrame(performance.now(), 0);
+        return run.pausedBeat;
+      }
+      const now = performance.now();
+      const b = (now - run.zeroAtMs) / (60_000 / bpm);
+      run.pausedBeat = b;
+      run.resumeAtMs = null;
+      run.countInStartMs = null;
+      run.lastBeatIndex = Number.NaN;
+      for (const g of run.openGhosts.values()) g.endBeat = Math.max(g.hitBeat + 0.12, b);
+      run.openGhosts.clear();
+      setBeatDot(null);
+      drawFrame(now, 0);
+      return b;
+    },
+    resume({ zeroAtMs, countInStartMs, resumeAtMs }) {
+      if (!run) return;
+      run.zeroAtMs = zeroAtMs;
+      const now = performance.now();
+      if (resumeAtMs !== undefined && resumeAtMs > now) {
+        run.resumeAtMs = resumeAtMs;
+        run.countInStartMs = countInStartMs ?? now;
+      } else {
+        run.pausedBeat = null;
+        run.resumeAtMs = null;
+        run.countInStartMs = null;
+      }
+      run.lastBeatIndex = Number.NaN;
+      wake();
+    },
+    isPaused() {
+      return Boolean(run && run.pausedBeat !== null && run.resumeAtMs === null);
     },
     stopPlay,
     reset,
@@ -1328,6 +1436,7 @@ export function mountDualDeck(container: HTMLElement, hub: MidiHub, initial: Dua
     updateEvents(next, nextBpm) {
       events = next.slice();
       if (nextBpm) bpm = nextBpm;
+      syncLegend();
       drawFrame(performance.now(), 0);
     },
     dispose,

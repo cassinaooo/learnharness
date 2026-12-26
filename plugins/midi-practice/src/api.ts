@@ -1,6 +1,6 @@
 import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { clickAudio } from "./audio.ts";
-import { parseFingering, type Finger, type Hand } from "./fingering.ts";
+import { isFingeringOptedOut, parseFingering, parseOptionalHand, type Finger, type Hand } from "./fingering.ts";
 import type { LibLoader } from "./loader.ts";
 import { encodeMidi, Sequencer, type MidiEvent, type MidiHub, type OutEvent } from "./midi.ts";
 import { mountAttemptSummary, mountDualDeck, mountKeyboard, mountLiveNotes, type AttemptSummaryData, type DualDeckOptions, type KeyboardOptions } from "./widgets.ts";
@@ -98,18 +98,29 @@ export function createApi(options: ApiOptions) {
     return () => { sequencer.stop(); sequencers.delete(sequencer); };
   };
 
-  const schedule = (events: ScheduledNote[], opts: { bpm: number; startAt?: number }) => {
+  const schedule = (events: ScheduledNote[], opts: { bpm: number; startAt?: number; fromBeat?: number; fingering?: boolean; showFingering?: boolean }) => {
     const beat = beatMs(opts.bpm);
-    // Mandatory finger notation enforced at the runtime scheduler boundary.
-    const normalized = events.map((e, i) => ({ ...e, ...parseFingering(e, `schedule.events[${i}]`) }));
+    const optedOut = isFingeringOptedOut(opts);
+    const fromBeat = Math.max(0, Number(opts.fromBeat ?? 0));
+    // Finger notation enforced unless explicitly opted out via { fingering: false }.
+    const normalized = events.map((e, i) => {
+      if (!optedOut) return { ...e, ...parseFingering(e, `schedule.events[${i}]`) };
+      const hand = parseOptionalHand(e.hand, `schedule.events[${i}]`);
+      return { ...e, ...(hand ? { hand } : {}) };
+    });
     const startAt = opts.startAt ?? performance.now() + 150;
     const sequencer = new Sequencer();
     const stopSeq = track(sequencer);
     let endAt = startAt;
     for (const e of normalized) {
+      const dur = Math.max(0.05, e.duration ?? 1);
+      const noteEndBeat = e.beat + dur;
+      if (noteEndBeat <= fromBeat + 0.01) continue;
       const ch = (e.channel ?? defaultChannel()) - 1;
-      const on = startAt + e.beat * beat;
-      const off = on + Math.max(0.05, e.duration ?? 1) * beat - 5;
+      const relStart = Math.max(0, e.beat - fromBeat);
+      const relEnd = Math.max(relStart + 0.04, noteEndBeat - fromBeat);
+      const on = startAt + relStart * beat;
+      const off = startAt + relEnd * beat - 5;
       endAt = Math.max(endAt, off);
       scheduleWith(sequencer, on, encodeMidi({ type: "noteon", note: e.note, velocity: e.velocity ?? 100, channel: ch + 1 }, ch + 1));
       scheduleWith(sequencer, off, encodeMidi({ type: "noteoff", note: e.note, channel: ch + 1 }, ch + 1));
@@ -196,18 +207,35 @@ export function createApi(options: ApiOptions) {
 
   const recorder = () => {
     let origin = 0;
+    let ignoreBefore = -Infinity;
     let events: RecordedEvent[] = [];
     let off: (() => void) | null = null;
+    const attach = () => {
+      off?.();
+      off = midi.onMessage((e) => {
+        if (e.type === "other") return;
+        if (e.time < ignoreBefore) return;
+        const { raw: _raw, time, ...rest } = e as MidiEvent & { raw: number[] };
+        events.push({ ...(rest as Omit<RecordedEvent, "t">), t: Math.round((time - origin) * 10) / 10 });
+      });
+    };
     return {
       start(at?: number) {
-        off?.();
         origin = at ?? performance.now();
+        ignoreBefore = -Infinity;
         events = [];
-        off = midi.onMessage((e) => {
-          if (e.type === "other") return;
-          const { raw: _raw, time, ...rest } = e as MidiEvent & { raw: number[] };
-          events.push({ ...(rest as Omit<RecordedEvent, "t">), t: Math.round((time - origin) * 10) / 10 });
-        });
+        attach();
+      },
+      /** Pause capturing without discarding already-recorded events. */
+      pause() {
+        off?.();
+        off = null;
+      },
+      /** Resume capturing with a shifted timeline origin (ignoring stray events before `ignoreBeforeMs`). */
+      resume(newOrigin: number, opts?: { ignoreBeforeMs?: number }) {
+        origin = newOrigin;
+        ignoreBefore = opts?.ignoreBeforeMs ?? -Infinity;
+        attach();
       },
       stop() { off?.(); off = null; return events.slice(); },
       events: () => events.slice(),

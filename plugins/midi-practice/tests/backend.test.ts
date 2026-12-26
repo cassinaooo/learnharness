@@ -158,6 +158,10 @@ describe("settings and reports", () => {
     assert.throws(() => validatePlayArgs("sequence-exercise.js", { notes: ["C4", "D4"] }), /Invalid or missing finger notation/);
     assert.doesNotThrow(() => validatePlayArgs("play.js", { events: [{ note: "C4", beat: 0, fingering: "R1" }] }));
     assert.doesNotThrow(() => validatePlayArgs("sequence-exercise.js", { notes: [[{ note: "C3", hand: "L", finger: 5 }, { note: "G3", hand: "L", finger: 1 }], { note: "E4", fingering: "R3" }] }));
+    // Explicit opt-out for long/chordal sequences allows omitting finger (and optionally hand), while still validating hand if provided.
+    assert.doesNotThrow(() => validatePlayArgs("play.js", { fingering: false, events: [{ note: "C4", beat: 0 }, { note: "E4", beat: 0, hand: "R" }] }));
+    assert.doesNotThrow(() => validatePlayArgs("sequence-exercise.js", { fingering: false, notes: [["C3", "G3", "C4"], [{ note: "E4", hand: "R" }]] }));
+    assert.throws(() => validatePlayArgs("play.js", { fingering: false, events: [{ note: "C4", beat: 0, hand: "X" }] }), /Invalid hand/);
   });
   it("hands reports to waiters, queues early ones and honors abort", async () => {
     const broker = new ReportBroker();
